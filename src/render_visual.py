@@ -240,12 +240,18 @@ EMPTY_LANDSCAPE = re.compile(
     r"scenery|nature|waterfront|bay view|harbor view|waves", re.I)
 OBJECT_SUBJECT = re.compile(
     r"certificate|diploma|passport|boarding pass|microscope|"
-    r"laboratory equipment|research vessel|research ship|buoy|"
-    r"telescope|satellite dish", re.I)
+    r"laboratory equipment|telescope|satellite dish", re.I)
 LANDMARK_SUBJECT = re.compile(
-    r"temple|pagoda|tower|castle|shrine|canal|old town|"
+    r"temple|tower|castle|shrine|canal|old town|"
     r"city hall|auditorium|gate|bridge|monument|cathedral|mosque|"
-    r"lighthouse|harbor|pier|vessel|ship", re.I)
+    r"lighthouse", re.I)
+# v17: dark/moody subjects never cover (sunset pagoda, vessel, buoy)
+DARK_MOODY = re.compile(
+    r"sunset|sunrise|dusk|twilight|night|evening|moody|dark|"
+    r"silhouette|golden hour|vessel|buoy|pagoda|ship|boat|"
+    r"harbor|pier|shadow", re.I)
+BRIGHT_DAYLIGHT = re.compile(
+    r"daylight|sunny|bright|blue sky|smiling|happy|cheerful", re.I)
 
 def _subject_present(tags):
     """v16: a clear person, object or landmark subject is REQUIRED.
@@ -276,13 +282,15 @@ def _photo_reject_reason(tags, terms=()):
     destination city/landmark/topic term is named in the tags."""
     if BAD_PHOTO.search(tags):
         return "bad-photo tag"
+    if DARK_MOODY.search(tags):
+        return "dark/moody/vessel/buoy/pagoda subject"
     if EMPTY_LANDSCAPE.search(tags) and not _subject_present(tags):
         return "empty landscape/sunset/beach/sea/sky, no subject"
     if not _subject_present(tags):
         return "no clear person/object/landmark subject"
     matched = _matched_terms(tags, terms)
     specific = [m for m in matched if m.lower() not in BROAD_PLACE_TERMS]
-    if not matched:
+    if not matched and not _person_good(tags):
         return "no topic/destination/host term in tags"
     if GENERIC_SUBJECT.search(tags) and not specific \
             and not _person_good(tags):
@@ -302,8 +310,10 @@ def _photo_score(title, w, h, terms=()):
             score += 18 if " " in term else 10  # host/topic phrase wins
     if _person_good(title):
         score += 20  # clear single person, reference style
+    if BRIGHT_DAYLIGHT.search(title):
+        score += 10  # v17 bright daylight subject wins
     if re.search(r"temple|pagoda|tower|castle|shrine|canal|old town|"
-                 r"harbor|coastline|research vessel|marine|ocean", t):
+                 r"marine|ocean", t):
         score += 8  # exact landmark / topic subject
     if GENERIC_SUBJECT.search(t):
         score -= 15  # generic building/skyline/city never wins
@@ -510,7 +520,7 @@ def _commons_photos(queries, country="", terms=()):
             title = p.get("title", "")
             desc0 = clean((em.get("ImageDescription") or {}).get("value", ""))
             artist0 = clean((em.get("Artist") or {}).get("value", ""))
-            if title in seen or BAD_PHOTO.search(title) or BAD_PHOTO.search(desc0[:400]) or not _subject_present(title) or (EMPTY_LANDSCAPE.search(title) and not _subject_present(title)) or re.search(
+            if title in seen or BAD_PHOTO.search(title) or DARK_MOODY.search(title) or BAD_PHOTO.search(desc0[:400]) or not _subject_present(title) or (EMPTY_LANDSCAPE.search(title) and not _subject_present(title)) or re.search(
                     r"army|soldier|military|minister|president|politician|"
                     r"signing ceremony|official visit",
                     desc0[:300] + " " + artist0, re.I):
@@ -652,7 +662,7 @@ def fetch_real_photo(f, country, outdir, url=""):
 # OR right (rotates per article); inner edge alpha-faded into the
 # background, no card/arch/border. CTA photo is a different image on
 # the opposite side from the cover.
-PHOTO_W, PHOTO_H = 410, 608  # v16: ~38% x 45% bottom corner
+PHOTO_W, PHOTO_H = 500, 680  # v17 canvas; visible oval subject ~380x520
 
 def _crop_cover(im, w, h, focus_y=0.38, focus_x=0.5):
     scale = max(w / im.width, h / im.height)
@@ -687,23 +697,40 @@ def _left_fade_alpha(w, h, fade_frac=0.38, peak=255, bottom_fade=0.0):
     return _edge_fade_alpha(w, h, "right", fade_frac, peak, bottom_fade)
 
 
-def treat_hero(src, outdir, name, side):
-    from PIL import Image, ImageEnhance
-    im = Image.open(src).convert("RGB")
-    base = _crop_cover(im, PHOTO_W, PHOTO_H, focus_y=0.32,
-                       focus_x=0.75)
-    base = ImageEnhance.Color(base).enhance(0.85)
-    base = ImageEnhance.Contrast(base).enhance(1.03)
-    base = ImageEnhance.Brightness(base).enhance(1.02)
-    # v16 corner subject: fade inner edge AND top edge into cream
+def _ellipse_fade_alpha(w, h, side="right"):
+    """v17 professional blend: radial/elliptical mask, alpha 0 at
+    EVERY edge (no rectangle edge anywhere), subject clear centre."""
     from PIL import Image, ImageFilter
-    alpha = _edge_fade_alpha(PHOTO_W, PHOTO_H, side, fade_frac=0.20)
-    top = Image.linear_gradient("L").resize((PHOTO_W, PHOTO_H))
-    # linear_gradient is black at top -> white at bottom; scale so
-    # only the top ~28% fades in
-    top = top.point(lambda v: min(255, int(v / 0.18)))
-    from PIL import ImageChops
-    base.putalpha(ImageChops.multiply(alpha, top))
+    sw, sh = 250, 340
+    alpha = Image.new("L", (sw, sh), 0)
+    px = alpha.load()
+    cx = 0.58 if side == "right" else 0.42
+    cy, rx, ry = 0.52, 0.60, 0.60
+    for y in range(sh):
+        for x in range(sw):
+            d = (((x / sw - cx) / rx) ** 2 +
+                 ((y / sh - cy) / ry) ** 2) ** 0.5
+            t = min(1.0, max(0.0, (1.0 - d) / 0.45))
+            # hard guarantee: alpha 0 at every border, fade inward
+            e = min(x / (0.16 * sw), (sw - 1 - x) / (0.16 * sw),
+                    y / (0.14 * sh), (sh - 1 - y) / (0.14 * sh), 1.0)
+            t = min(t, max(0.0, e))
+            px[x, y] = int(255 * t * t * (3 - 2 * t))  # smoothstep
+    return alpha.resize((w, h)).filter(ImageFilter.GaussianBlur(6))
+
+
+def treat_hero(src, outdir, name, side):
+    from PIL import Image, ImageEnhance, ImageStat
+    im = Image.open(src).convert("RGB")
+    base = _crop_cover(im, PHOTO_W, PHOTO_H, focus_y=0.35,
+                       focus_x=0.62 if side == "right" else 0.38)
+    # v17 bright/clear: lift dark photos toward daylight mean
+    mean = ImageStat.Stat(base.convert("L")).mean[0]
+    lift = min(1.35, max(1.0, 155.0 / max(mean, 1)))
+    base = ImageEnhance.Brightness(base).enhance(lift)
+    base = ImageEnhance.Color(base).enhance(1.06)
+    base = ImageEnhance.Contrast(base).enhance(1.02)
+    base.putalpha(_ellipse_fade_alpha(PHOTO_W, PHOTO_H, side))
     out = os.path.join(outdir, name)
     base.save(out)
     return out
@@ -770,7 +797,7 @@ h2 .serif{color:__ACCENT__}
 .row p{margin-top:12px;font-size:40px;font-weight:550;line-height:1.38;opacity:.88;max-width:780px}
 .rows.has-docs{display:flex;flex-direction:column;gap:18px;justify-content:flex-start}
 .v2 .rows.has-docs .row{flex-direction:row}
-.date-rows{justify-content:space-evenly;gap:18px}.date-rows .row{min-height:148px;align-items:flex-start;justify-content:center}.date-rows .row>div{width:100%}
+.date-rows{justify-content:space-evenly;gap:18px}.date-rows .row{min-height:0;align-items:flex-start;justify-content:center}.date-rows .row>div{width:100%}
 .docs{flex-shrink:0;margin-top:30px;padding-top:24px;position:relative;z-index:9}
 .docs .docs-title{font-size:22px;font-weight:800;letter-spacing:3px;text-transform:uppercase;opacity:.7;margin-bottom:16px}
 .chips{display:flex;flex-wrap:wrap;gap:14px}
@@ -790,8 +817,30 @@ h2 .serif{color:__ACCENT__}
 .cta .kw{display:inline-block;align-self:flex-start;max-width:100%;margin-top:48px;font-size:104px;font-weight:850;padding:30px 68px;border-radius:999px;transform:rotate(-2deg);z-index:8;background:#f7f1e3;color:__ACCENT__;box-shadow:0 18px 40px rgba(22,19,14,.18)}
 .cta p{position:relative;z-index:8;margin-top:52px;font-size:40px;font-weight:650;line-height:1.4;max-width:620px}
 .cta .path{max-width:620px;margin-top:26px;z-index:8;font-size:29px;font-weight:800;letter-spacing:.5px}
-.photo{position:absolute;z-index:1;right:0;bottom:118px;width:410px;height:608px}
-.photo-left{left:0;right:auto}
+.photo{position:absolute;z-index:1;right:8px;bottom:148px;width:500px;height:680px}
+.photo-left{left:8px;right:auto}
+
+/* v17 professional inner cards: tint, stripe, icon circle, watermark */
+.row{position:relative;overflow:hidden;background:#fff8ec;border-radius:34px;
+ padding:28px 38px 28px 52px;box-shadow:0 16px 34px rgba(22,19,14,.09);
+ border:2px solid rgba(22,19,14,.07)}
+.row::before{content:"";position:absolute;left:0;top:0;bottom:0;width:14px;background:__ACCENT__}
+.row.tint0{background:#fff6e6}.row.tint1{background:#eef5ee}
+.row.tint2{background:#eef3fb}.row.tint3{background:#fbf0ee}
+.row .watermark{position:absolute;right:10px;bottom:2px;font-size:118px;
+ font-weight:900;letter-spacing:-8px;color:__ACCENT__;opacity:.08;line-height:.82;height:86px;overflow:hidden;z-index:0}
+.row .rtext{position:relative;z-index:1}
+.row .n{position:relative;z-index:1;flex-shrink:0;width:92px;height:92px;border-radius:50%;
+ background:__ACCENT__;color:#fff;display:flex;flex-direction:column;align-items:center;
+ justify-content:center;gap:1px;min-width:92px}
+.row .n .ricon{width:40px;height:40px}
+.row .n span{font-size:19px;font-weight:850;letter-spacing:1px;line-height:1}
+.v0 .row{border-top:none}.v0 .row:last-child{border-bottom:none}
+.v1 .row,.v1.inner-cream .row{min-height:0}
+.v2 .row{border-top:2px solid rgba(22,19,14,.07);flex-direction:column;align-items:flex-start;gap:18px}
+.v2 .row .n{width:78px;height:78px;min-width:78px}
+.rows.ruled .row{border-bottom:none}
+.slide.compact .row{padding:24px 34px 24px 46px}
 /* v16: cream dominant, huge heading top, subject bottom corner.
    Decor/badge sits in the opposite bottom corner from the photo. */
 .hero.side-left .blob,.hero.side-left .cert,.hero.side-left .sticker-cover,.hero.side-left .bignum{align-self:flex-end}
@@ -836,7 +885,7 @@ h2 .serif{color:__ACCENT__}
 .v2 .foot{border-top:3px solid __ACCENT__}
 .v2 .rows{display:grid;grid-template-columns:1fr 1fr;gap:26px;align-content:stretch}
 .v2 .row-wide{grid-column:1/-1}
-.v2 .row{background:#fff;border:2px solid rgba(22,19,14,.12);border-top:14px solid __ACCENT__;border-radius:28px;padding:34px 36px;flex-direction:column;gap:16px;box-shadow:0 16px 34px rgba(22,19,14,.08);min-height:320px;justify-content:center;align-items:flex-start}
+.v2 .row{min-height:0;justify-content:center}
 .v2 .row h3{font-size:48px}.v2 .row p{font-size:37px}
 .v2 .rows.date-rows{display:flex;flex-direction:column}
 .v2 .date-row{background:#fff;border-top:14px solid __ACCENT__;width:100%}
@@ -877,6 +926,14 @@ h2 .serif{color:__ACCENT__}
 .rows.ruled .row{border-bottom:2px solid rgba(22,19,14,.22);padding-bottom:26px}
 .v1 .rows.ruled .row,.v2 .rows.ruled .row{border-bottom:none;box-shadow:inset 0 -3px 0 rgba(22,19,14,.14),0 14px 30px rgba(22,19,14,.08)}
 .hero .eyebrow{margin-top:40px}
+/* v17 overrides win over variant whites */
+.slide .row.tint0{background:#fff6e6}.slide .row.tint1{background:#eef5ee}
+.slide .row.tint2{background:#eef3fb}.slide .row.tint3{background:#fbf0ee}
+.slide .row .n{background:__ACCENT__;color:#fff}
+.slide .rows.ruled .row{border-bottom:none}
+.slide .row{padding-left:64px}
+.slide.v2 .row{flex-direction:column;align-items:flex-start;gap:16px}
+.slide.v2 .row-wide{flex-direction:row;align-items:center}
 """
 
 
@@ -996,6 +1053,32 @@ def cover_slide(f, content, i, n, photo, country, variant, side="right", decor=0
             f'{img}{_wrap(variant, inner)}</section>')
 
 
+_ROW_ICONS = [
+    (r"not covered|not eligible|excluded|no\b", "M6 6l12 12M18 6L6 18"),  # x
+    (r"travel|flight|airfare|plane|ticket", "M2 12l20-7-6 7 6 7z M8 12h8"),  # plane-ish
+    (r"housing|accommodation|room|rent|dorm", "M4 11l8-7 8 7M6 10v10h12V10"),  # house
+    (r"stipend|allowance|salary|money|grant|tuition|fee|funding|waiver|scholarship|award|€|\$|£|¥",
+     "M12 3v18M16 6c-.8-1.2-2.2-2-4-2-2.4 0-4 1.3-4 3.2C8 11.5 16 10 16 14.3 16 16.4 14.2 18 12 18c-1.9 0-3.4-.9-4.2-2.3"),
+    (r"degree|bachelor|master|phd|study|student|enrol|university|academic",
+     "M2 9l10-5 10 5-10 5z M6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"),
+    (r"research|lab|field|science|marine|ocean", "M10 3h4M11 3v6l-5 9a2 2 0 0 0 1.8 3h8.4A2 2 0 0 0 18 18l-5-9V3"),
+    (r"international|national|countries|global|citizen", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"),
+    (r"document|transcript|cv|essay|letter|application", "M7 3h7l4 4v14H7z M14 3v4h4M10 12h5M10 16h5"),
+]
+def row_icon(text):
+    """v17 emoji-free inline SVG icon per row type."""
+    t = text.lower()
+    for pat, path in _ROW_ICONS:
+        if re.search(pat, t):
+            return (f'<svg class="ricon" viewBox="0 0 24 24" fill="none" '
+                    f'stroke="currentColor" stroke-width="1.9" '
+                    f'stroke-linecap="round" stroke-linejoin="round">'
+                    f'<path d="{path}"/></svg>')
+    return ('<svg class="ricon" viewBox="0 0 24 24" fill="none" '
+            'stroke="currentColor" stroke-width="2.2" stroke-linecap="round" '
+            'stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg>')
+
+
 def rows_slide(s, i, n, deadline, variant, photo=None, side="right"):
     plain = clean(s.get("plain", "")).lower()
     accent = clean(s.get("accent", "")).lower()
@@ -1004,8 +1087,12 @@ def rows_slide(s, i, n, deadline, variant, photo=None, side="right"):
     for idx, r in enumerate(rows_list):  # every row, incl. not-covered
         desc = clean(r.get("s", ""))
         wide = " row-wide" if variant == 2 and len(rows_list) == 3 and idx == 2 else ""
-        body += (f'<div class="row{wide}"><div class="n">{esc(clean(r.get("n", "")))}</div>'
-                 f'<div><h3>{esc(clean(r.get("b", "")).lower())}</h3>'
+        num = esc(clean(r.get("n", "")) or f"{idx+1:02d}")
+        body += (f'<div class="row tint{idx % 4}{wide}">'
+                 f'<span class="watermark">{num}</span>'
+                 f'<div class="n">{row_icon(clean(r.get("b", "")) + " " + desc)}'
+                 f'<span>{num}</span></div>'
+                 f'<div class="rtext"><h3>{esc(clean(r.get("b", "")).lower())}</h3>'
                  + (f'<p>{esc(desc)}</p>' if desc else "") + '</div></div>')
     docs = ""
     if s.get("documents"):

@@ -816,18 +816,27 @@ def qa_checklist(content, f=None):
     add("keyword pill cream with accent text",
         ".cta .kw{" in css_src and "background:#f7f1e3" in css_src.replace(" ", ""))
     add("CTA photo clear of headline",
-        "cta-photo" in css_src and "bottom:118px;width:410px;height:608px" in css_src.replace(" ", ""))
-    add("v16 corner photo 38%x45% bottom, cream dominant, no half-page",
-        ".photo{position:absolute;z-index:1;right:0;bottom:118px;width:410px;height:608px}"
+        "cta-photo" in css_src and "bottom:148px;width:500px;height:680px" in css_src.replace(" ", ""))
+    add("v17 elliptical photo blend all edges, footer cream clear, bright subject",
+        ".photo{position:absolute;z-index:1;right:8px;bottom:148px;width:500px;height:680px}"
+        in css_src.replace(" ", "")
+        and "_ellipse_fade_alpha" in css_src and "DARK_MOODY" in css_src
+        and "BRIGHT_DAYLIGHT" in css_src)
+    add("v16 corner photo bottom, cream dominant, no half-page",
+        ".photo{position:absolute;z-index:1;right:8px;bottom:148px;width:500px;height:680px}"
         in css_src.replace(" ", "")
         and "width:486px;height:1350px" not in css_src.replace(" ", "")
         and ".v1{background:#f7f1e3" in css_src.replace(" ", "")
         and "EMPTY_LANDSCAPE" in css_src
         and "empty landscape/sunset/beach/sea/sky, no subject" in css_src
         and "_subject_present" in css_src)
+    add("v17 inner cards icon/tint/stripe/watermark, no emoji",
+        "def row_icon" in css_src and ".row.tint0" in css_src
+        and ".row .watermark" in css_src and ".row::before" in css_src
+        and ".row .n{" in css_src.replace(" ", ""))
     add("v10 photo side rotates per article (left/right)",
         "def photo_side_for" in css_src
-        and ".photo-left{left:0;right:auto}" in css_src.replace(" ", "")
+        and ".photo-left{left:8px;right:auto}" in css_src.replace(" ", "")
         and ".hero.side-left" in css_src
         and (not f or f.get("_photo_side") in (None, "left", "right")),
         str((f or {}).get("_photo_side")))
