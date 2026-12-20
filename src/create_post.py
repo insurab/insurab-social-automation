@@ -782,14 +782,26 @@ def qa_checklist(content, f=None):
         ".cta .kw{" in css_src and "background:#f7f1e3" in css_src.replace(" ", ""))
     add("CTA photo clear of headline",
         "cta-photo" in css_src and "max-width:560px" in css_src.replace(" ", ""))
-    add("v9 photo right 45% full-height, left-edge fade, no card/arch",
+    add("v10 photo 45% full-height, inner-edge fade, no card/arch",
         ".photo{position:absolute;z-index:1;right:0;top:0;width:486px;height:1350px}"
         in css_src.replace(" ", "")
-        and "_left_fade_alpha" in css_src
+        and "_edge_fade_alpha" in css_src
         and "rotate(3deg)" not in css_src
         and "margin-left:430px" not in css_src.replace(" ", ""))
-    add("v9 inner photo strip only top-right faded",
-        ".inner-photo{position:absolute;z-index:1;right:0;top:96px" in css_src.replace(" ", ""))
+    add("v10 photo side rotates per article (left/right)",
+        "def photo_side_for" in css_src
+        and ".photo-left{left:0;right:auto}" in css_src.replace(" ", "")
+        and ".hero.side-left{padding-left:446px}" in css_src.replace(" ", "")
+        and (not f or f.get("_photo_side") in (None, "left", "right")),
+        str((f or {}).get("_photo_side")))
+    _ids = (f or {}).get("_photo_ids") or []
+    add("v10 cover photo != CTA photo (second pool photo)",
+        "fetch_real_photos" in css_src and "_photo_cta" in css_src
+        and (len(_ids) < 2 or _ids[0] != _ids[1]),
+        str(_ids))
+    add("v10 inner photo strip only top, cover side, faded",
+        ".inner-photo{position:absolute;z-index:1;right:0;top:96px" in css_src.replace(" ", "")
+        and ".inner-photo-left{left:0;right:auto}" in css_src.replace(" ", ""))
     return checks
 
 def qa_report(content, f=None):
@@ -811,9 +823,12 @@ def caption(f, keyword):
         tags.append(f"#StudyIn{country}")
     tags += ["#InternationalStudents", "#Scholarships"]
     credit = ""
-    photo = f.get("_photo") or {}
-    if photo.get("license", "").startswith("CC BY"):
-        credit = f"\nPhoto: {photo.get('creator') or 'Wikimedia Commons'} / {photo['license']}"
+    _credits = []
+    for photo in (f.get("_photo") or {}, f.get("_photo_cta") or {}):
+        if photo.get("license", "").startswith("CC BY"):
+            _credits.append(f"{photo.get('creator') or 'Wikimedia Commons'} / {photo['license']}")
+    if _credits:
+        credit = "\nPhotos: " + "; ".join(dict.fromkeys(_credits))
     return (f"{hook}\n{sentence}\n"
             f"Comment {keyword} and I'll send you the link. 📩{credit}\n\n" + " ".join(tags[:5]))
 

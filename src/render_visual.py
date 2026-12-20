@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Insurab carousel v9 (reference-style photo): real photo, rotating design, new colours per post.
+"""Insurab carousel v10 (reference-style photo, side rotates, cover!=CTA photo): real photo, rotating design, new colours per post.
 
 Competitor pattern (inspired, not copied): huge lowercase benefit hook with
 italic serif accent word, one badge, low text, one idea per slide.
@@ -7,11 +7,13 @@ Every post differs: 3 layout variants chosen by article-URL hash
 (0 cream editorial / 1 solid accent / 2 white grid), palette from
 country/funder accent + complementary highlight. All variants share the
 reference photo treatment (@fully.scholarships pattern, inspired not
-copied): cover+CTA real photo fills the right 45% full-height, slightly
-desaturated, left edge alpha-faded into the background (no card, no
-arch, no border), subject clear; text owns the left 55% with lots of
-negative space, big-number badge bottom-left clear of the photo.
-Inner slides get only a small faded photo strip top-right.
+copied): cover real photo fills 45% full-height on the LEFT or RIGHT
+(rotates per article hash, like the reference feed), slightly
+desaturated, inner edge alpha-faded into the background (no card, no
+arch, no border), subject clear; text owns the opposite 55%.
+CTA uses a SECOND, different photo from the pool on the opposite
+side - never the same image as the cover. Inner slides get only a
+small faded strip of the cover photo on the cover-photo side.
 Inter Black tight hook type, @insurab.global top-left corner, category
 top-right, deadline bottom-left, slide count + arrow bottom-right.
 Real photo: Pixabay API first (when PIXABAY_API_KEY secret is set),
@@ -58,6 +60,13 @@ def file_url(path):
 def variant_for(url, title=""):
     key = (url or title or "insurab").strip().lower()
     return int(hashlib.sha256(key.encode()).hexdigest(), 16) % 3
+
+
+def photo_side_for(url, title=""):
+    """Cover photo side rotates per article: hash % 2 -> left/right,
+    so consecutive posts do not all put the photo on the same side."""
+    key = (url or title or "insurab").strip().lower()
+    return "left" if int(hashlib.sha256(key.encode()).hexdigest(), 16) % 2 == 0 else "right"
 
 
 def highlight_for(accent_hex):
@@ -143,7 +152,7 @@ def _photo_score(title, w, h):
     return score
 
 
-def _pixabay_photo(queries, country="", seed=""):
+def _pixabay_photos(queries, country="", seed=""):
     """Pixabay free API (automation allowed). Key comes only from the
     PIXABAY_API_KEY environment secret; without it this returns None and
     the existing Openverse/Commons fallbacks run unchanged.
@@ -156,7 +165,7 @@ def _pixabay_photo(queries, country="", seed=""):
     photo; a different article gets a different person/photo."""
     key = os.environ.get("PIXABAY_API_KEY", "").strip()
     if not key:
-        return None
+        return []
     searches = list(queries)
     if country:
         searches += [f"{country} student campus", f"{country} city people"]
@@ -195,7 +204,7 @@ def _pixabay_photo(queries, country="", seed=""):
                           "landing": hit.get("pageURL") or "",
                           "title": tags, "_score": score})
     if not cands:
-        return None
+        return []
     # one photo per photographer so the pool is different people,
     # not five shots of the same person
     cands.sort(key=lambda c: (-c["_score"],
@@ -211,14 +220,27 @@ def _pixabay_photo(queries, country="", seed=""):
             break
     seed_text = (seed or country or "insurab").strip().lower()
     pick = int(hashlib.sha256(seed_text.encode()).hexdigest(), 16) % len(pool)
-    best = pool[pick]
-    print(f"pixabay pool={len(pool)} pick={pick} id={best['id']} "
-          f"score={best['_score']} tags={best['title']}")
-    best.pop("_score", None)
-    return best
+    # second, different photo for the CTA: another pool slot (pool is
+    # one-per-photographer, so a different person/destination angle)
+    picks = [pick]
+    if len(pool) > 1:
+        offset = 1 + int(hashlib.sha256((seed_text + "|cta").encode())
+                         .hexdigest(), 16) % (len(pool) - 1)
+        picks.append((pick + offset) % len(pool))
+    out = []
+    for pk in picks:
+        cand = dict(pool[pk]); cand.pop("_score", None); out.append(cand)
+        print(f"pixabay pool={len(pool)} pick={pk} id={cand['id']} "
+              f"tags={cand['title']}")
+    return out
 
 
-def _openverse_photo(queries):
+def _pixabay_photo(queries, country="", seed=""):
+    photos = _pixabay_photos(queries, country, seed)
+    return photos[0] if photos else None
+
+
+def _openverse_photos(queries):
     """One search attempt only: anonymous quota is tiny (10/day/IP)."""
     q = urllib.parse.quote(queries[0])
     url = (f"https://api.openverse.org/v1/images/?q={q}"
@@ -231,16 +253,25 @@ def _openverse_photo(queries):
     results.sort(key=lambda r: -_photo_score(r.get("title", ""),
                                              r.get("width") or 0,
                                              r.get("height") or 0))
+    out = []
     for r in results:
         if (r.get("width") or 0) >= 900 and (r.get("height") or 0) >= 600:
             lic = (r.get("license") or "").upper()
             ver = r.get("license_version") or ""
-            return {"url": r["url"], "source": "Openverse",
-                    "license": f"CC {lic} {ver}".strip() if lic != "CC0" else "CC0",
-                    "creator": r.get("creator") or "",
-                    "landing": r.get("foreign_landing_url") or "",
-                    "title": r.get("title") or ""}
-    return None
+            out.append({"id": r.get("foreign_landing_url") or r["url"],
+                        "url": r["url"], "source": "Openverse",
+                        "license": f"CC {lic} {ver}".strip() if lic != "CC0" else "CC0",
+                        "creator": r.get("creator") or "",
+                        "landing": r.get("foreign_landing_url") or "",
+                        "title": r.get("title") or ""})
+            if len(out) >= 2:
+                break
+    return out
+
+
+def _openverse_photo(queries):
+    photos = _openverse_photos(queries)
+    return photos[0] if photos else None
 
 
 SYNONYMS = {"japan": ["japan", "tokyo", "kyoto"],
@@ -250,7 +281,7 @@ SYNONYMS = {"japan": ["japan", "tokyo", "kyoto"],
             "usa": ["usa", "america", "united states"], "uk": ["london", "britain", "england"],
             "uae": ["dubai", "abu dhabi", "emirates"]}
 
-def _commons_photo(queries, country=""):
+def _commons_photos(queries, country=""):
     """Wikimedia Commons fallback, CC0 / CC BY only (no SA/NC/ND).
 
     Collects candidates across all queries and picks the most
@@ -307,18 +338,32 @@ def _commons_photo(queries, country=""):
         if any(c["_cm"] and c["_score"] >= 12 for c in all_cands):
             break
     if not all_cands:
-        return None
+        return []
     # relevant country photo beats a generic student photo; a weak
     # generic photo is worse than the article featured image fallback
     all_cands.sort(key=lambda c: (not c["_cm"], -c["_score"]))
     best = all_cands[0]
     if (words and not best["_cm"]) or best["_score"] < 0:
         print(f"commons photo rejected (score={best['_score']} cm={best['_cm']}): {best['title']}")
-        return None
-    print(f"commons photo score={best['_score']} cm={best['_cm']} "
-          f"title={best['title']}")
-    best.pop("_score", None); best.pop("_cm", None)
-    return best
+        return []
+    out = []
+    for cand in all_cands:
+        if words and not cand["_cm"]:
+            continue
+        cand = dict(cand)
+        print(f"commons photo score={cand['_score']} cm={cand['_cm']} "
+              f"title={cand['title']}")
+        cand["id"] = cand["landing"] or cand["title"]
+        cand.pop("_score", None); cand.pop("_cm", None)
+        out.append(cand)
+        if len(out) >= 2:
+            break
+    return out
+
+
+def _commons_photo(queries, country=""):
+    photos = _commons_photos(queries, country)
+    return photos[0] if photos else None
 
 
 def download_image(url, dest, min_w=700):
@@ -351,37 +396,54 @@ def download_image(url, dest, min_w=700):
         return None
 
 
-def fetch_real_photo(f, country, outdir, url=""):
-    """Returns (path, credit_dict). Falls back to article og:image."""
+def fetch_real_photos(f, country, outdir, url=""):
+    """Returns [(path, credit), ...] - cover photo first, then a SECOND
+    different photo for the CTA (different id/person/angle). Falls back
+    through Pixabay -> Openverse -> Commons; a finder with only one
+    usable photo still returns it and the next finder is tried for #2."""
     queries = _photo_queries(f, country)
-    credit = None
     seed = (url or f.get("ArticleUrl", "")) + "|" + f.get("Title", "")
-    for finder in (_pixabay_photo, _openverse_photo, _commons_photo):
+    found = []
+    for finder in (_pixabay_photos, _openverse_photos, _commons_photos):
+        if len(found) >= 2:
+            break
         try:
-            if finder is _pixabay_photo:
-                credit = finder(queries, country, seed)
-            elif finder is _openverse_photo:
-                credit = finder(queries)
+            if finder is _pixabay_photos:
+                credits = finder(queries, country, seed)
+            elif finder is _openverse_photos:
+                credits = finder(queries)
             else:
-                credit = finder(queries, country)
+                credits = finder(queries, country)
         except Exception as exc:
             print(f"photo search {finder.__name__} failed: {exc}")
-            credit = None
-        if credit:
-            path = download_image(credit["url"],
-                                  os.path.join(outdir, "photo.jpg"))
+            credits = []
+        for credit in credits or []:
+            if len(found) >= 2:
+                break
+            cid = credit.get("id") or credit.get("landing") or credit["url"]
+            if any(cid == (c.get("id") or c.get("landing") or c["url"])
+                   for _p, c in found):
+                continue
+            name = "photo.jpg" if not found else "photo-2.jpg"
+            path = download_image(credit["url"], os.path.join(outdir, name))
             if path:
-                print(f"photo: {credit['source']} {credit['license']} "
-                      f"{credit['title']} by {credit['creator']} "
-                      f"{credit['landing']}")
-                return path, credit
-            credit = None
-    return None, None
+                print(f"photo{len(found)+1}: {credit['source']} "
+                      f"{credit['license']} {credit['title']} by "
+                      f"{credit['creator']} {credit['landing']}")
+                found.append((path, credit))
+    return found
 
 
-# ---------- photo treatment v9 (reference style, all variants) ----------
-# Cover+CTA: photo right 45% of 1080 = 486px, full-height 1350,
-# left edge alpha-faded into background, no card/arch/border.
+def fetch_real_photo(f, country, outdir, url=""):
+    photos = fetch_real_photos(f, country, outdir, url)
+    return photos[0] if photos else (None, None)
+
+
+# ---------- photo treatment v10 (reference style, side rotates) ----------
+# Cover/CTA: photo 45% of 1080 = 486px, full-height 1350, on the left
+# OR right (rotates per article); inner edge alpha-faded into the
+# background, no card/arch/border. CTA photo is a different image on
+# the opposite side from the cover.
 PHOTO_W, PHOTO_H = 486, 1350
 
 def _crop_cover(im, w, h, focus_y=0.38, focus_x=0.5):
@@ -392,10 +454,11 @@ def _crop_cover(im, w, h, focus_y=0.38, focus_x=0.5):
     return im.crop((x, y, x + w, y + h))
 
 
-def _left_fade_alpha(w, h, fade_frac=0.38, peak=255, bottom_fade=0.0):
-    """Transparent at the left edge, fully clear after fade_frac of the
-    width, so the photo melts into the background but the subject on
-    the right stays clear. Optional bottom fade for inner strips."""
+def _edge_fade_alpha(w, h, side="right", fade_frac=0.38, peak=255,
+                     bottom_fade=0.0):
+    """Photo on `side`: transparent at its inner edge, fully clear
+    after fade_frac, so it melts into the background but the subject
+    stays clear. Optional bottom fade for inner strips."""
     from PIL import Image, ImageFilter
     sw, sh = 200, 200
     alpha = Image.new("L", (sw, sh), 0)
@@ -405,41 +468,51 @@ def _left_fade_alpha(w, h, fade_frac=0.38, peak=255, bottom_fade=0.0):
         if bottom_fade:
             fy = min(1.0, max(0.0, (1.0 - y / sh) / bottom_fade))
         for x in range(sw):
-            fx = min(1.0, (x / sw) / fade_frac) ** 1.5
+            # distance from the inner (text-side) edge, 0..1
+            d = x / sw if side == "right" else 1.0 - x / sw
+            fx = min(1.0, d / fade_frac) ** 1.5
             px[x, y] = int(peak * fx * fy)
     return alpha.resize((w, h)).filter(ImageFilter.GaussianBlur(5))
 
 
-def treat_photo(src, outdir, accent, variant):
-    """One treatment every variant (palette/cards still rotate):
-    cover+CTA big clear photo right 45% full-height, slightly
-    desaturated, left edge faded; inner small faded strip top-right.
-    Returns (cover, cta, inner)."""
+def _left_fade_alpha(w, h, fade_frac=0.38, peak=255, bottom_fade=0.0):
+    return _edge_fade_alpha(w, h, "right", fade_frac, peak, bottom_fade)
+
+
+def treat_hero(src, outdir, name, side):
     from PIL import Image, ImageEnhance
     im = Image.open(src).convert("RGB")
+    base = _crop_cover(im, PHOTO_W, PHOTO_H, focus_y=0.35,
+                       focus_x=0.62 if side == "right" else 0.38)
+    base = ImageEnhance.Color(base).enhance(0.72)
+    base = ImageEnhance.Contrast(base).enhance(1.03)
+    base = ImageEnhance.Brightness(base).enhance(1.02)
+    base.putalpha(_edge_fade_alpha(PHOTO_W, PHOTO_H, side, fade_frac=0.38))
+    out = os.path.join(outdir, name)
+    base.save(out)
+    return out
 
-    def hero():
-        base = _crop_cover(im, PHOTO_W, PHOTO_H, focus_y=0.35)
-        base = ImageEnhance.Color(base).enhance(0.72)      # slight desat
-        base = ImageEnhance.Contrast(base).enhance(1.03)
-        base = ImageEnhance.Brightness(base).enhance(1.02)
-        base.putalpha(_left_fade_alpha(PHOTO_W, PHOTO_H, fade_frac=0.38))
-        return base
 
-    def strip():
-        base = _crop_cover(im, 430, 320, focus_y=0.35)
-        base = ImageEnhance.Color(base).enhance(0.6)
-        base.putalpha(_left_fade_alpha(430, 320, fade_frac=0.45,
-                                       peak=190, bottom_fade=0.45))
-        return base
+def treat_inner(src, outdir, side):
+    from PIL import Image, ImageEnhance
+    im = Image.open(src).convert("RGB")
+    base = _crop_cover(im, 430, 320, focus_y=0.35,
+                       focus_x=0.62 if side == "right" else 0.38)
+    base = ImageEnhance.Color(base).enhance(0.6)
+    base.putalpha(_edge_fade_alpha(430, 320, side, fade_frac=0.45,
+                                   peak=190, bottom_fade=0.45))
+    out = os.path.join(outdir, "photo-inner.png")
+    base.save(out)
+    return out
 
-    cover = os.path.join(outdir, "photo-cover.png")
-    cta = os.path.join(outdir, "photo-cta.png")
-    inner = os.path.join(outdir, "photo-inner.png")
-    hero().save(cover)
-    hero().save(cta)
-    strip().save(inner)
-    return cover, cta, inner
+
+def treat_photo(src, outdir, accent, variant, side="right"):
+    """Back-compat: (cover, cta, inner) from one source. Production
+    uses treat_hero per photo so cover and CTA differ."""
+    return (treat_hero(src, outdir, "photo-cover.png", side),
+            treat_hero(src, outdir, "photo-cta.png",
+                       "left" if side == "right" else "right"),
+            treat_inner(src, outdir, side))
 
 
 CSS = """
@@ -494,7 +567,12 @@ h2 .serif{color:__ACCENT__}
 .cta p{position:relative;z-index:8;margin-top:52px;font-size:38px;font-weight:650;line-height:1.4;max-width:540px}
 .cta .path{max-width:560px;margin-top:26px;z-index:8;font-size:29px;font-weight:800;letter-spacing:.5px}
 .photo{position:absolute;z-index:1;right:0;top:0;width:486px;height:1350px}
+.photo-left{left:0;right:auto}
 .inner-photo{position:absolute;z-index:1;right:0;top:96px;width:430px;height:320px}
+.inner-photo-left{left:0;right:auto}
+/* photo left -> text column right (mirror of photo-right layout) */
+.hero.side-left{padding-left:446px}
+.hero.side-left .foot .count{margin-left:auto}
 .hero .foot .count{background:rgba(247,241,227,.9);color:#16130e;padding:10px 22px;border-radius:999px}
 /* ---- v0: cream editorial, ruled rows ---- */
 .v0{background:__CREAM__;color:__INK__}
@@ -575,7 +653,7 @@ def _wrap(variant, inner):
     return inner  # v9: text left 55% every variant, photo right 45%
 
 
-def cover_slide(f, content, i, n, photo, country, variant):
+def cover_slide(f, content, i, n, photo, country, variant, side="right"):
     hook = content["slides"][0]
     title = hook_html(content, country)
     sub = clean(hook.get("sub", ""))
@@ -583,7 +661,8 @@ def cover_slide(f, content, i, n, photo, country, variant):
     big_cls = "bignum big-long" if len(clean(big.get("value", ""))) > 3 else "bignum"
     bignum = (f'<div class="{big_cls}"><b>{esc(big.get("value",""))}</b>'
               f'<span>{esc(big.get("label",""))}</span></div>') if big else ""
-    img = f'<img class="photo" src="{file_url(photo)}">' if photo else ""
+    img = (f'<img class="photo{" photo-left" if side == "left" else ""}" '
+           f'src="{file_url(photo)}">') if photo else ""
     deadline = clean(hook.get("date", ""))
     foot_left = (f"deadline {deadline.lower()}" if deadline
                  and deadline.upper() != "OPEN NOW" else "insurab.com")
@@ -597,11 +676,11 @@ def cover_slide(f, content, i, n, photo, country, variant):
 <h1 class="{h1_class}">{title}</h1>
 <div class="sub">{esc(sub)}</div>{warning}{bignum}
 {foot(foot_left, i, n)}"""
-    return (f'<section class="slide hero v{variant}"><div class="grain"></div>{img}'
-            f'{_wrap(variant, inner)}</section>')
+    return (f'<section class="slide hero side-{side} v{variant}">'
+            f'<div class="grain"></div>{img}{_wrap(variant, inner)}</section>')
 
 
-def rows_slide(s, i, n, deadline, variant, photo=None):
+def rows_slide(s, i, n, deadline, variant, photo=None, side="right"):
     plain = clean(s.get("plain", "")).lower()
     accent = clean(s.get("accent", "")).lower()
     body = ""
@@ -627,12 +706,14 @@ def rows_slide(s, i, n, deadline, variant, photo=None):
 <div class="rows">{body}</div>{docs}{strip}
 {foot("deadline " + deadline.lower() if deadline else "insurab.com", i, n)}"""
     cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
-    img = f'<img class="inner-photo" src="{file_url(photo)}">' if photo else ""
+    img = (f'<img class="inner-photo'
+           f'{" inner-photo-left" if side == "left" else ""}" '
+           f'src="{file_url(photo)}">') if photo else ""
     return (f'<section class="{cls}"><div class="grain"></div>{img}'
             f'{inner}</section>')
 
 
-def dates_slide(s, i, n, deadline, variant, photo=None):
+def dates_slide(s, i, n, deadline, variant, photo=None, side="right"):
     body = ""
     for r in s.get("rows", [])[:4]:
         hot = "hot" if r.get("tag", ["", ""])[1].lower() == "deadline" else ""
@@ -651,16 +732,19 @@ def dates_slide(s, i, n, deadline, variant, photo=None):
 <div class="rows date-rows">{body}</div>{save}
 {foot("deadline " + deadline.lower() if deadline else "insurab.com", i, n)}"""
     cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
-    img = f'<img class="inner-photo" src="{file_url(photo)}">' if photo else ""
+    img = (f'<img class="inner-photo'
+           f'{" inner-photo-left" if side == "left" else ""}" '
+           f'src="{file_url(photo)}">') if photo else ""
     return (f'<section class="{cls}"><div class="grain"></div>{img}'
             f'{inner}</section>')
 
 
-def cta_slide(s, i, n, photo, variant):
+def cta_slide(s, i, n, photo, variant, side="right"):
     kw = clean(s.get("keyword", "INSURAB")).lower()
     path = clean(s.get("path", ""))
-    img = (f'<img class="photo cta-photo" src="{file_url(photo)}">'
-           if photo else "")
+    img = (f'<img class="photo cta-photo'
+           f'{" photo-left" if side == "left" else ""}" '
+           f'src="{file_url(photo)}">') if photo else ""
     kw_size = 64 if len(kw) > 9 else 78 if len(kw) > 7 else 92
     inner = f"""{head(i, n, variant, "")}
 <div class="eyebrow">want the link?</div>
@@ -669,8 +753,8 @@ def cta_slide(s, i, n, photo, variant):
 <p>i&rsquo;ll dm you the link to the article.</p>
 <div class="path">insurab.com{esc(path)}</div>
 {foot("insurab.com", i, n)}"""
-    return (f'<section class="slide hero cta v{variant}"><div class="grain"></div>{img}'
-            f'{_wrap(variant, inner)}</section>')
+    return (f'<section class="slide hero cta side-{side} v{variant}">'
+            f'<div class="grain"></div>{img}{_wrap(variant, inner)}</section>')
 
 
 def render_visual_carousel(f, content, outdir, country="", url=""):
@@ -684,21 +768,39 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     accent = (content.get("theme") or "#1c3f94") if variant == 0 else \
         warm[seed % len(warm)] if variant == 1 else "#2f5d50"
     hl = highlight_for(accent)
-    photo_src, credit = fetch_real_photo(f, country, outdir, url)
+    side = photo_side_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
+    cta_side = "left" if side == "right" else "right"
+    photos = fetch_real_photos(f, country, outdir, url)
+    credit = photos[0][1] if photos else None
+    cta_credit = photos[1][1] if len(photos) > 1 else None
     f["_photo"] = credit
+    f["_photo_cta"] = cta_credit
+    f["_photo_side"] = side
+    f["_photo_ids"] = [(c.get("id") or c.get("landing") or c["url"])
+                       for _p, c in photos]
     f["_variant"] = variant
-    if credit:
+    if photos:
         with open(os.path.join(outdir, "photo-credit.txt"), "w") as fh:
-            fh.write(json.dumps(credit, indent=1))
+            fh.write(json.dumps([c for _p, c in photos], indent=1))
     cover_photo = cta_photo = inner_photo = None
-    if photo_src:
-        try:
-            cover_photo, cta_photo, inner_photo = treat_photo(
-                photo_src, outdir, accent, variant)
-        except Exception as exc:
-            print(f"photo treatment failed: {exc}")
-    print(f"carousel v9 variant={variant} accent={accent} highlight={hl} "
-          f"photo={credit['source'] if credit else 'none'}")
+    try:
+        if photos:
+            cover_photo = treat_hero(photos[0][0], outdir,
+                                     "photo-cover.png", side)
+            # inner strip only on the right: on the left it would sit
+            # behind the slide heading and fight the text
+            inner_photo = treat_inner(photos[0][0], outdir, side) \
+                if side == "right" else None
+        if len(photos) > 1:
+            cta_photo = treat_hero(photos[1][0], outdir,
+                                   "photo-cta.png", cta_side)
+    except Exception as exc:
+        print(f"photo treatment failed: {exc}")
+    print(f"carousel v10 variant={variant} accent={accent} highlight={hl} "
+          f"photo_side={side} cta_side={cta_side} "
+          f"photos={[c['source'] for _p, c in photos]} "
+          f"cover_id={f['_photo_ids'][0] if f['_photo_ids'] else None} "
+          f"cta_id={f['_photo_ids'][1] if len(f['_photo_ids']) > 1 else None}")
     slides = content["slides"]
     n = len(slides)
     deadline = clean(slides[0].get("date", ""))
@@ -706,19 +808,19 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     for i, s in enumerate(slides, 1):
         if s["type"] == "hook":
             sections.append(cover_slide(f, content, i, n, cover_photo,
-                                        country, variant))
+                                        country, variant, side))
         elif s["type"] == "dates":
-            sections.append(dates_slide(s, i, n, deadline, variant, inner_photo))
+            sections.append(dates_slide(s, i, n, deadline, variant, inner_photo, side))
         elif s["type"] == "cta":
-            sections.append(cta_slide(s, i, n, cta_photo, variant))
+            sections.append(cta_slide(s, i, n, cta_photo, variant, cta_side))
         else:
-            sections.append(rows_slide(s, i, n, deadline, variant, inner_photo))
+            sections.append(rows_slide(s, i, n, deadline, variant, inner_photo, side))
     css = (CSS.replace("__FONTS__", file_url(os.path.join(ASSETS, "fonts")))
               .replace("__CREAM__", CREAM).replace("__INK__", INK)
               .replace("__HL__", hl).replace("__ACCENT__", accent))
     html = (f"<!doctype html><html><head><meta charset='utf-8'>"
             f"<style>{css}</style></head><body>{''.join(sections)}</body></html>")
-    html_path = os.path.join(outdir, "carousel-v9.html")
+    html_path = os.path.join(outdir, "carousel-v10.html")
     with open(html_path, "w") as fh:
         fh.write(html)
     from playwright.sync_api import sync_playwright
