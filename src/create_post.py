@@ -908,6 +908,37 @@ def qa_checklist(content, f=None):
         and "walking away" in css_src and "_relevance_terms" in css_src
         and "students campus walking" not in css_src
         and "city people street" not in css_src)
+    if (f or {}).get("_style") == "carousel2":
+        try:
+            c2_src = open(os.path.join(
+                os.path.dirname(os.path.abspath(__file__)),
+                "render_carousel2.py")).read()
+        except Exception:
+            c2_src = ""
+        c2_flat = c2_src.replace(" ", "")
+        add("carousel2 warm off-white every slide, no navy slide",
+            "background:#f2ece0" in c2_flat
+            and "#0a2a66" not in c2_src.lower()
+            and "background:navy" not in c2_flat.lower())
+        add("carousel2 body Inter dark readable (no small italic yellow)",
+            ".rtextp{font-size:39px" in c2_flat
+            and "color:#2a251c" in c2_flat
+            and ".sub{font-size:40px" in c2_flat)
+        add("carousel2 giant lowercase headline + serif accent",
+            "h1{font-size:118px" in c2_flat
+            and "text-transform:lowercase" in c2_flat
+            and "font-family:SerifIt" in c2_flat)
+        add("carousel2 decoration every slide (scribble/tint/icon/dots/decor)",
+            "scribble_svg()" in c2_src and ".row.tint0" in c2_src
+            and "row_icon(" in c2_src and 'class="dots"' in css_src
+            and "_decor_html(" in c2_src and ".watermark" in c2_src)
+        add("carousel2 corner bright photo blended, cover != CTA",
+            "treat_hero(" in c2_src and "fetch_real_photos(" in c2_src
+            and "bottom:148px;width:500px;height:680px" in c2_flat
+            and (len(_ids) < 2 or _ids[0] != _ids[1]),
+            str(_ids))
+        add("carousel2 handle LEFT logo RIGHT transparent",
+            "head(i,n,0" in c2_flat and "foot(" in c2_src)
     return checks
 
 def qa_report(content, f=None):
@@ -938,8 +969,9 @@ def caption(f, keyword):
     return (f"{hook}\n{sentence}\n"
             f"Comment {keyword} and I'll send you the link. 📩{credit}\n\n" + " ".join(tags[:5]))
 
-def render_carousel(f, outdir="out"):
+def render_carousel(f, outdir="out", style="carousel"):
     import subprocess
+    f["_style"] = style
     content, keyword = build_content(f)
     os.makedirs(outdir, exist_ok=True)
     with open(os.path.join(outdir, "content.json"), "w") as fh:
@@ -950,8 +982,13 @@ def render_carousel(f, outdir="out"):
         fh.write(slide_text_dump(content) + "\n\n" + report + "\n")
     with open(os.path.join(outdir, "qa-checklist.txt"), "w") as fh:
         fh.write(report + "\n")
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    if style == "carousel2":
+        # type-led designer renderer; no blue-grid fallback (wrong style)
+        from render_carousel2 import render_carousel2
+        files = render_carousel2(f, content, outdir, country_of(f), URL)
+        return files, content, keyword
     try:
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
         from render_visual import render_visual_carousel
         files = render_visual_carousel(f, content, outdir, country_of(f), URL)
     except Exception as exc:
@@ -969,7 +1006,7 @@ def main():
         print("Article status closed, stopping"); sys.exit(1)
     os.makedirs("out", exist_ok=True)
     if STYLE in ("carousel", "carousel2"):
-        files, _content, keyword = render_carousel(f)
+        files, _content, keyword = render_carousel(f, style=STYLE)
         failed = [n for n, ok, _d in qa_checklist(_content, f) if not ok]
         if failed:
             print("QA FAILED, preview not sent:", "; ".join(failed))
