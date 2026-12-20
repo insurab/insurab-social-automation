@@ -44,11 +44,26 @@ async function dispatchCreate(env, job) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    // Serve design images stored in KV (no WordPress upload needed)
+    if (url.pathname.startsWith("/img/")) {
+      const key = "img:" + url.pathname.slice(5);
+      const data = await env.QUEUE.get(key, "arrayBuffer");
+      if (!data) return new Response("not found", { status: 404 });
+      return new Response(data, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=604800" } });
+    }
     // GitHub Action calls back with finished preview
     if (url.pathname === "/preview-ready" && req.method === "POST") {
       if (req.headers.get("x-callback-secret") !== env.CALLBACK_SECRET)
         return new Response("no", { status: 401 });
-      const { job_id, image_urls, caption } = await req.json();
+      const { job_id, images_b64, caption } = await req.json();
+      const image_urls = [];
+      for (let i = 0; i < images_b64.length; i++) {
+        const bin = atob(images_b64[i]);
+        const bytes = new Uint8Array(bin.length);
+        for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+        await env.QUEUE.put(`img:${job_id}/${i}.jpg`, bytes.buffer, { expirationTtl: 60*60*24*30 });
+        image_urls.push(`${url.origin}/img/${job_id}/${i}.jpg`);
+      }
       const job = JSON.parse(await env.QUEUE.get(`job:${job_id}`) || "null");
       if (!job) return new Response("no job", { status: 404 });
       job.status = "preview"; job.image_urls = image_urls; job.caption = caption;
