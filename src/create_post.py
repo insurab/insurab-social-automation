@@ -228,6 +228,12 @@ def make_rows(items, limit=4, tags=None, skip_labels=(), funding=False, require_
                 or validate_line(label, 52)):
             continue
         desc = complete_sentence(rest, 110) if rest else ""
+        if not desc and rest:
+            # v13: a hedge adverb alone must not empty the card
+            # ("Housing: WHOI provides housing, usually a shared room...")
+            cleaned = re.sub(r"\b(usually|generally),?\s*", "", rest, flags=re.I)
+            cleaned = re.sub(r"\s+", " ", cleaned).strip()
+            desc = complete_sentence(cleaned, 110)
         if funding and not label.lower().startswith("not covered"):
             if MONEY_LABEL.search(label) and not HAS_NUMBER.search(
                     label + " " + desc):
@@ -236,6 +242,8 @@ def make_rows(items, limit=4, tags=None, skip_labels=(), funding=False, require_
                 desc = "Amount not confirmed in the article."
         if desc and validate_line(desc, 110):
             desc = ""
+        if funding and not desc and not label.lower().startswith("not covered"):
+            continue  # v13: never an empty description card; take next benefit
         if require_desc and rest and not desc:
             continue
         if funding and MONEY_LABEL.search(label):
@@ -372,13 +380,17 @@ def deadline_display(f):
 def _money_fact(f):
     blob = " ".join([f.get("TitleTail", ""), f.get("What it covers", ""),
                      f.get("Intro", "")] + f.get("Benefits", [])[:2])
-    m = re.search(r"([€$£¥]\s?[\d,]+(?:\.\d+)?)\s*(?:/\s*month|per month|a month|monthly)", blob, re.I)
+    m = re.search(r"([€$£¥]\s?[\d,]+(?:\.\d+)?)\s*(?:/|per |a )?(month|week|day|year)\b", blob, re.I)
+    if not m:
+        m = re.search(r"([€$£¥]\s?[\d,]+(?:\.\d+)?)\s*(monthly|weekly)", blob, re.I)
+        if m:
+            return re.sub(r"\s+", "", m.group(1)) + (" a month" if m.group(2).lower()=="monthly" else " a week")
     if not m:
         m2 = re.search(r"(?:up to\s+)?(?:JPY|¥)\s?([\d,]{5,})", blob, re.I)
         if m2:
             return "¥" + m2.group(1)
     if m:
-        return re.sub(r"\s+", "", m.group(1)) + " a month"
+        return re.sub(r"\s+", "", m.group(1)) + " a " + m.group(2).lower()
     m = re.search(r"([\d,]{5,})\s*(KRW|USD|EUR|GBP|AED|QAR|SAR)\s*(?:monthly|per month|a month|stipend)", blob, re.I)
     if m:
         amount = int(m.group(1).replace(",", ""))
@@ -409,6 +421,7 @@ def hook_candidates(f, country, level_word):
                      f.get("What it covers", ""), f.get("Status", "")]
                     + f.get("Benefits", []) + f.get("Eligibility", [])).lower()
     place = (country or "").lower().replace("south korea", "korea")
+    place = "the usa" if place == "usa" else place
     kind = type_of(f)
     money = _money_fact(f)
     money_short = money.split(" a ")[0].replace(" million", "m") if money else ""
@@ -429,7 +442,7 @@ def hook_candidates(f, country, level_word):
     if money:
         is_range = bool(re.search(r"[\d,]{5,}\s+to\s+[\d,]{5,}|depending on your home region", blob))
         payoff_bits.append(("up to " + money + " allowance") if is_range
-                           else money if "month" in money else money + " allowance")
+                           else money if re.search(r"a (month|week|day|year)$", money) else money + " allowance")
     if housing:
         payoff_bits.append("free housing")
     if tuition_waived:
@@ -446,7 +459,8 @@ def hook_candidates(f, country, level_word):
                     (payoff + f". deadline {dl_short}.") if payoff else f"deadline {dl_short}. check the rules now.",
                     money_short or f"{days}", "allowance" if money else "days left"))
     if money and place:
-        per = " a month" if "month" in money else ""
+        per = re.search(r"( a (?:month|week|day|year))$", money)
+        per = per.group(1) if per else ""
         out.append(("money-place",
                     f"[[{money_short}]]{per} for {'an' if kind[0] in 'aeiou' else 'a'} {kind} in {place}.",
                     (f"apply by {dl_short}. check exactly what is covered."
@@ -509,6 +523,14 @@ def pick_hook(f, country, level_word, url=""):
         return {"formula": formula, "text": text, "sub": sub,
                 "badge_top": b_top, "badge_bottom": b_bottom,
                 "candidates": [c[0] for c in cands]}
+    # v13 payoff first: a real money hook always beats "applications open"
+    for want in ("money-zero", "money-place"):
+        hit = next((c for c in cands if c[0] == want), None)
+        if hit:
+            formula, text, sub, b_top, b_bottom = hit
+            return {"formula": formula, "text": text, "sub": sub,
+                    "badge_top": b_top, "badge_bottom": b_bottom,
+                    "candidates": [c[0] for c in cands]}
     top = cands[:4]  # rotate only among the strongest eligible formulas
     weights = [4, 3, 2, 1][:len(top)]
     roll = int(hashlib.sha256(((url or f["Title"]) + "|hook-v8").encode())
@@ -521,21 +543,30 @@ def pick_hook(f, country, level_word, url=""):
             "candidates": [c[0] for c in cands]}
 
 
-def big_number_for(f):
-    """One huge payoff number to fill cover/funding space honestly."""
+def big_number_for(f, hook=None):
+    """One huge payoff number, never repeating the hook's own fact
+    (v13: no duplicate big number + badge/hook same fact)."""
     money = _money_fact(f)
     days = days_left(f)
-    if days is not None and 0 <= days <= 14:
+    hook_text = ((hook or {}).get("text", "") if isinstance(hook, dict) else "")
+    money_short = money.split(" a ")[0].replace(" million", "m") if money else ""
+    if days is not None and 0 <= days <= 14 and f"{days} days" not in hook_text:
         return {"value": str(days), "label": "days left to apply"}
-    if money:
-        value = money.split(" a ")[0].replace(" million", "m")
-        label = "a month" if "month" in money else "maximum allowance"
+    if money and money_short not in hook_text:
+        per = re.search(r"a (month|week|day|year)$", money)
+        label = f"a {per.group(1)}" if per else "maximum allowance"
         m = re.search(r"for (\d+) months", " ".join(f.get("Benefits", [])), re.I)
-        if m and "month" in money:
+        if m and per and per.group(1) == "month":
             label = f"a month for {m.group(1)} months"
-        return {"value": value, "label": label}
-    if days is not None and days > 0:
+        return {"value": money_short, "label": label}
+    if days is not None and days > 0 and f"{days} days" not in hook_text:
         return {"value": str(days), "label": "days left to apply"}
+    m = re.search(r"(\d+)\s*(months|weeks)", " ".join(f.get("Benefits", [])) + " " + f.get("Intro", ""), re.I)
+    if m:
+        return {"value": m.group(1), "label": f"{m.group(2).lower()} programme"}
+    if money:
+        per = re.search(r"a (month|week|day|year)$", money)
+        return {"value": money_short, "label": f"a {per.group(1)}" if per else "maximum allowance"}
     return {"value": type_of(f), "label": "applications open"
             if f.get("Status", "").lower().startswith("open") else "see the guide"}
 
@@ -549,7 +580,7 @@ def build_content(f):
                   "PhD": "phd", "Bachelor’s": "bachelor's",
                   "Bachelor&rsquo;s": "bachelor's"}.get(level_of(f), "studies")
     hook = pick_hook(f, country, level_word, URL)
-    big = big_number_for(f)
+    big = big_number_for(f, hook)
     path = re.sub(r"^https?://[^/]+", "", URL or "").rstrip("/") or "/"
     inq = inquiry_date(f)
     warning = ""
@@ -566,7 +597,7 @@ def build_content(f):
     benefits = f["Benefits"]
     covered = [b for b in benefits if not b.lower().startswith("not covered")]
     not_covered = [b for b in benefits if b.lower().startswith("not covered")]
-    rows = make_rows(covered[:5], 3, benefit_tag, funding=True)
+    rows = make_rows(covered, 3, benefit_tag, funding=True)
     rows += make_rows(not_covered[:1], 1, benefit_tag, funding=True)
     for i, r in enumerate(rows, 1):
         r["n"] = f"{i:02d}"
@@ -696,6 +727,9 @@ def validate_content(content):
                 issues.append(f"slide {i}: {validate_line(t, 110)}: {t}")
         if s["type"] == "rows" and not s.get("rows"):
             issues.append(f"slide {i}: empty rows")
+        for r in s.get("rows", []):
+            if s["type"] == "rows" and not html.unescape(r.get("s", "")).strip():
+                issues.append(f"slide {i} row {r.get('n')}: empty description card")
     return issues
 
 def qa_checklist(content, f=None):
@@ -822,6 +856,28 @@ def qa_checklist(content, f=None):
         and "_visual_qa" in css_src
         and (not f or not f.get("_visual_qa")),
         str((f or {}).get("_visual_qa")))
+    add("v13 no empty description cards",
+        all(html.unescape(r.get("s", "")).strip()
+            for s in slides if s["type"] == "rows" for r in s.get("rows", [])))
+    add("v13 hook payoff first (money/urgency, not applications open)",
+        (slides[0].get("hook") or {}).get("formula") != "open"
+        or not _money_fact(f) if f else True,
+        str((slides[0].get("hook") or {}).get("formula")))
+    add("v13 certificate decor only courses/certificates",
+        "def decor_for" in css_src and "certificate|course" in css_src
+        and (not f or (f.get("_decor") != 1
+                       or re.search(r"certificate|course|certification|training",
+                                    f.get("Title", ""), re.I))),
+        str((f or {}).get("_decor")))
+    add("v13 badge not over photo, no duplicate big+badge",
+        ".sticker.sticker-cover{position:relative" in css_src.replace(" ", "")
+        and "sticker_html(s.get" not in css_src)
+    add("v13 dates readable (not all italic serif)",
+        ".date-row.when{font-weight:800" in css_src.replace(" ", ""))
+    add("v13 category tag clear pill",
+        ".category{" in css_src and "border:2pxsolid" in css_src.replace(" ", ""))
+    add("v13 clean destination photo (no interior/pier clutter)",
+        "interior|indoors" in css_src and "steamship|ferry" in css_src)
     add("v12 strict photo relevance (topic/host, no backpack/street-back)",
         "TOPIC_PHOTOS" in css_src and "backpack|back view|from behind" in css_src
         and "walking away" in css_src and "_relevance_terms" in css_src

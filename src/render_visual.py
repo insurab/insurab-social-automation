@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Insurab carousel v12: clean graphic-design integration.
+"""Insurab carousel v13: clean graphic-design integration.
 Handle LEFT corner, logo RIGHT corner (separate, bigger). No grid
 background, no skyline bars, no arch/inner-strip photos. Strict
 photo relevance (destination/host/topic, never backpack/street-back). Cover heading in one corner, half the page
@@ -76,10 +76,15 @@ def photo_side_for(url, title=""):
 
 
 def decor_for(url, title=""):
-    """v12 decor rotation: 0 blob, 1 certificate, 2 sticker, 3 sticker.
-    No skyline, no arch. Inner: sticker/scribble/ruled/dots only."""
+    """v13 decor rotation: 0 blob, 1 certificate, 2 sticker, 3 sticker.
+    Certificate ONLY for courses/certificates - never fellowship/
+    internship/scholarship. No skyline, no arch."""
     key = ((url or title or "insurab").strip().lower() + "decor-v12")
-    return int(hashlib.sha256(key.encode()).hexdigest(), 16) % 4
+    decor = int(hashlib.sha256(key.encode()).hexdigest(), 16) % 4
+    if decor == 1 and not re.search(
+            r"certificate|course|certification|training", title or "", re.I):
+        decor = 2
+    return decor
 
 
 def highlight_for(accent_hex):
@@ -106,10 +111,10 @@ def _get_json(url):
 
 TOPIC_PHOTOS = [
     (r"woods hole|whoi|oceanograph|marine|ocean|sea research|fisheries",
-     ["Woods Hole Oceanographic Institution", "ocean research vessel laboratory",
-      "marine biology laboratory research", "Cape Cod coast research station",
-      "ocean science research ship"],
-     ["woods hole","ocean","marine","coast","research vessel","laboratory","cape cod"]),
+     ["Woods Hole Oceanographic Institution", "Cape Cod coastline village",
+      "ocean research vessel at sea", "marine biology laboratory research",
+      "Woods Hole harbor coast"],
+     ["woods hole","cape cod","research vessel","marine laboratory","coastline","harbor"]),
     (r"space|nasa|astronom|aerospace|satellite",
      ["space research laboratory telescope", "observatory telescope night",
       "aerospace engineering laboratory"],
@@ -154,8 +159,9 @@ def _photo_queries(f, country):
     topic_q, _terms = _topic(f)
     c = country.lower()
     dest = {
-        "japan": ["University of Tokyo campus building", "Tokyo university campus",
-                  "Kyoto temple architecture", "Tokyo landmark architecture"],
+        "japan": ["Kyoto pagoda temple exterior", "University of Tokyo Yasuda Auditorium exterior",
+                  "Tokyo Tower landmark exterior", "Mount Fuji Japan landmark",
+                  "Osaka Castle Japan exterior", "Kyoto Fushimi Inari shrine"],
         "europe": ["European university campus building", "Bruges canal architecture",
                    "Vilnius old town architecture", "historic university building europe"],
         "qatar": ["Education City campus architecture", "Qatar University campus building",
@@ -184,7 +190,7 @@ def _relevance_terms(f, country):
     return list(dict.fromkeys(out))
 
 BAD_PHOTO = re.compile(
-    r"logo|map|diagram|site plan|floor plan|proposed|parking|blueprint|poster|LCCN|indoor stairs|stairs wall|ranking|infographic|coat of arms|flag of|seal|chart|army|military|"
+    r"interior|indoors|inside|lobby|hallway|classroom|steamship|ferry|construction|crane|arra project|dockyard|productivity|data visualization|satellite image|earth observation|logo|map|diagram|site plan|floor plan|proposed|parking|blueprint|poster|LCCN|indoor stairs|stairs wall|ranking|infographic|coat of arms|flag of|seal|chart|army|military|"
     r"backpack|back view|from behind|walking away|street walking|pedestrian|"
     r"\bCNO\b|visits |visit to|naval|petty officer|\d{6}-[A-Z]-|"
     r"commuter|school bag|rucksack|schoolbag|students walking|walking to school|"
@@ -210,6 +216,10 @@ def _photo_score(title, w, h, terms=()):
         score += 6
     if re.search(r"landmark|temple|canal|old town|architecture|coast|ocean|marine|vessel|ship", t):
         score += 6
+    if re.search(r"exterior|gate|tower|pagoda|auditorium|coastline|village|harbor|at sea", t):
+        score += 8  # v13 clearly-destination exterior wins
+    if re.match(r"students[, ]", t):
+        score -= 14  # generic students-in-building, not destination
     if re.search(r"people|street|walking|backpack|portrait|pose|smiling at camera", t):
         score -= 12  # generic people/street look: reject by score too
     if re.search(r"group|party|crowd|celebrat", t):
@@ -336,7 +346,7 @@ def _openverse_photo(queries):
     return photos[0] if photos else None
 
 
-SYNONYMS = {"japan": ["japan", "tokyo", "kyoto"],
+SYNONYMS = {"japan": ["japan", "tokyo", "kyoto", "fuji", "osaka", "nara", "hiroshima"],
             "korea": ["korea", "korean", "seoul"], "south korea": ["korea", "korean", "seoul"],
             "qatar": ["qatar", "doha", "education city"],
             "europe": ["bruges", "erasmus", "vilnius", "tartu", "college of europe", "european parliament"],
@@ -349,7 +359,13 @@ def _commons_photos(queries, country="", terms=()):
     Collects candidates across all queries and picks the most
     student-like (graduation/young/smiling), never officials/ceremonies.
     """
-    words = (SYNONYMS.get(country.lower(), [country.lower()]) if country else []) + list(terms)
+    _generic = {"university","campus","laboratory","research","landmark",
+                "architecture","building"}
+    _syn = SYNONYMS.get(country.lower(), [country.lower()]) if country else []
+    _topic_terms = [t for t in terms if t not in _generic and t not in _syn]
+    # topic present (Woods Hole/ocean): country word alone ("USA" in a
+    # Princeton title) is NOT destination relevance
+    words = _topic_terms if _topic_terms else _syn
     all_cands, seen = [], set()
     for query in queries:
         q = urllib.parse.quote(query + " filetype:bitmap")
@@ -379,10 +395,12 @@ def _commons_photos(queries, country="", terms=()):
                 continue
             seen.add(title)
             artist = clean((em.get("Artist") or {}).get("value", ""))
-            score = _photo_score(title + " " + desc0, ii["width"], ii["height"], terms)
+            score = _photo_score(title, ii["width"], ii["height"], terms)
             desc = clean((em.get("ImageDescription") or {}).get("value", ""))
+            # v13: match on TITLE, not description - a generic campus
+            # photo whose description mentions a lab is not destination
             country_match = bool(words) and any(
-                w in (title + " " + desc).lower() for w in words)
+                w in title.lower() for w in words)
             if country_match:
                 score += 4
                 if re.search(r"university|campus|college|landmark|gate|tower|city hall|building|architecture",
@@ -396,9 +414,8 @@ def _commons_photos(queries, country="", terms=()):
                               "landing": ii.get("descriptionurl", ""),
                               "title": title.replace("File:", ""),
                               "_score": score, "_cm": country_match})
-        # good enough: country-matched student photo found
-        if any(c["_cm"] and c["_score"] >= 12 for c in all_cands):
-            break
+        # v13: collect every query so a clean landmark/exterior from a
+        # later query can beat an interior/clutter hit from the first
     if not all_cands:
         return []
     # relevant country photo beats a generic student photo; a weak
@@ -594,8 +611,8 @@ body{background:#ddd}
 .head-right{display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:9}
 .logo-badge{background:rgba(247,241,227,.94);border-radius:18px;padding:12px 20px;box-shadow:0 10px 26px rgba(22,19,14,.14);display:flex}
 .logo-badge img{height:46px;display:block}
-.category{max-width:460px;text-align:right;font-size:18px;font-weight:800;letter-spacing:3px;text-transform:uppercase;line-height:1.5;opacity:.75}
-.eyebrow{margin-top:56px;z-index:8;font-size:19px;font-weight:800;letter-spacing:3px;text-transform:uppercase;opacity:.75;max-width:560px;line-height:1.5}
+.category{max-width:460px;text-align:center;font-size:20px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase;line-height:1.3;border:2px solid currentColor;border-radius:999px;padding:9px 20px;background:rgba(247,241,227,.92);color:#16130e}
+.eyebrow{margin-top:44px;z-index:8;align-self:flex-start;font-size:20px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase;max-width:560px;line-height:1.35;border:2px solid currentColor;border-radius:999px;padding:10px 22px;background:rgba(247,241,227,.94);color:#16130e}
 h1{margin-top:26px;font-size:104px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8;max-width:570px}
 .serif{font-family:SerifIt,serif;font-style:italic;font-weight:700;letter-spacing:-1px}
 /* yellow appears ONLY here: the single highlighted hook word/number */
@@ -612,14 +629,14 @@ h1.hook-long{font-size:94px}h1.hook-xlong{font-size:84px;letter-spacing:-3px}
 .foot .count{display:flex;align-items:center;gap:22px;white-space:nowrap;margin-left:auto;padding-left:40px}
 h2{flex-shrink:0;margin-top:30px;max-width:720px;position:relative;font-size:94px;line-height:.98;font-weight:900;letter-spacing:-4px;text-transform:lowercase;z-index:8}
 h2 .serif{color:__ACCENT__}
-.rows{margin-top:36px;z-index:8;display:flex;flex-direction:column;flex:1;min-height:0;justify-content:space-evenly;padding-bottom:10px}
+.rows{margin-top:30px;z-index:8;display:flex;flex-direction:column;flex:1;min-height:0;justify-content:space-evenly;padding-bottom:10px}
 .row{display:flex;gap:34px;align-items:flex-start}
 .row .n{font-family:SerifIt,serif;font-style:italic;font-size:56px;line-height:1;min-width:82px;color:__ACCENT__}
-.row h3{font-size:50px;font-weight:850;line-height:1.12;text-transform:lowercase;letter-spacing:-.5px}
-.row p{margin-top:10px;font-size:37px;font-weight:550;line-height:1.38;opacity:.88;max-width:780px}
+.row h3{font-size:54px;font-weight:850;line-height:1.12;text-transform:lowercase;letter-spacing:-.5px}
+.row p{margin-top:12px;font-size:40px;font-weight:550;line-height:1.38;opacity:.88;max-width:780px}
 .rows.has-docs{display:flex;flex-direction:column;gap:18px;justify-content:flex-start}
 .v2 .rows.has-docs .row{flex-direction:row}
-.date-rows{justify-content:flex-start;gap:18px}
+.date-rows{justify-content:space-evenly;gap:18px}.date-rows .row{min-height:148px;align-items:flex-start;justify-content:center}.date-rows .row>div{width:100%}
 .docs{flex-shrink:0;margin-top:30px;padding-top:24px;position:relative;z-index:9}
 .docs .docs-title{font-size:22px;font-weight:800;letter-spacing:3px;text-transform:uppercase;opacity:.7;margin-bottom:16px}
 .chips{display:flex;flex-wrap:wrap;gap:14px}
@@ -632,7 +649,7 @@ h2 .serif{color:__ACCENT__}
 .v0 .warning,.v2 .warning{background:#fff;color:__ACCENT__}
 .date-row .dnote{margin-top:8px;font-size:26px;font-weight:650;opacity:.68}
 .date-row{align-items:baseline}
-.date-row .when{font-family:SerifIt,serif;font-style:italic;font-size:47px;line-height:1.08;min-width:0}
+.date-row .when{font-weight:800;font-size:45px;line-height:1.14;letter-spacing:-.5px;min-width:0}
 .date-row .dlabel{font-size:24px;font-weight:800;letter-spacing:2.5px;text-transform:uppercase;opacity:.72;margin-bottom:8px}
 .date-row.hot .when{color:__ACCENT__}
 .cta .big{max-width:560px;margin-top:56px;font-size:116px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8}
@@ -661,7 +678,7 @@ h2 .serif{color:__ACCENT__}
 .v1 .bignum b{color:#fff}
 .v1 .foot{border-top:3px solid rgba(255,255,255,.75)}
 .v1 .rows{gap:20px;justify-content:center}
-.v1 .row{background:rgba(255,255,255,.96);color:__INK__;border-radius:36px;padding:30px 40px}
+.v1 .row{background:rgba(255,255,255,.96);color:__INK__;border-radius:36px;padding:38px 44px;min-height:210px;align-items:center}
 .v1 .row .n{color:__ACCENT__}
 .v1 .chip{border-color:#fff;color:#fff}
 .v1 .bigstrip b{color:#fff}
@@ -682,10 +699,10 @@ h2 .serif{color:__ACCENT__}
 .v2 .serif,.v2 .foot .arrow{color:__ACCENT__}
 .v2 .bignum b{color:__ACCENT__}
 .v2 .foot{border-top:3px solid __ACCENT__}
-.v2 .rows{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-content:space-evenly}
+.v2 .rows{display:grid;grid-template-columns:1fr 1fr;gap:26px;align-content:stretch}
 .v2 .row-wide{grid-column:1/-1}
-.v2 .row{background:#fff;border:2px solid rgba(22,19,14,.12);border-top:14px solid __ACCENT__;border-radius:28px;padding:22px 32px;flex-direction:column;gap:16px;box-shadow:0 16px 34px rgba(22,19,14,.08)}
-.v2 .row h3{font-size:44px}.v2 .row p{font-size:34px}
+.v2 .row{background:#fff;border:2px solid rgba(22,19,14,.12);border-top:14px solid __ACCENT__;border-radius:28px;padding:34px 36px;flex-direction:column;gap:16px;box-shadow:0 16px 34px rgba(22,19,14,.08);min-height:320px;justify-content:center;align-items:flex-start}
+.v2 .row h3{font-size:48px}.v2 .row p{font-size:37px}
 .v2 .rows.date-rows{display:flex;flex-direction:column}
 .v2 .date-row{background:#fff;border-top:14px solid __ACCENT__;width:100%}
 /* v12 compact auto-fit when visual QA finds overlap */
@@ -696,7 +713,11 @@ h2 .serif{color:__ACCENT__}
 .slide.compact .row p{font-size:32px;margin-top:6px}
 .slide.compact .docs{margin-top:18px;padding-top:14px}
 .slide.compact .chip{font-size:24px;padding:8px 20px}
-.slide.compact .date-row .when{font-size:40px}
+.slide.compact .date-row .when{font-size:38px}
+.slide.compact .row{min-height:0}
+.slide.compact .date-rows .row{min-height:112px;padding:16px 28px}
+.slide.compact .saveprompt{font-size:29px;margin-top:12px}
+.slide.compact .warning{font-size:27px;padding:12px 20px;margin-top:12px}
 /* ---- decoration system ---- */
 .dots{display:flex;gap:12px;align-items:center;margin:0 auto}
 .dots i{width:14px;height:14px;border-radius:50%;background:currentColor;opacity:.28}
@@ -713,6 +734,7 @@ h2 .serif{color:__ACCENT__}
 .cert .c-prog{padding:0 96px;font-size:29px;font-weight:750;text-align:center;line-height:1.3;text-transform:lowercase}
 .cert .c-note{font-size:24px;text-align:center;opacity:.65;margin-top:16px}
 .cert .seal{position:absolute;right:34px;bottom:30px;width:84px;height:84px;border-radius:50%;background:radial-gradient(circle,#e8c877,#b98a2e);color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:900;letter-spacing:.5px;transform:rotate(10deg);box-shadow:0 10px 24px rgba(22,19,14,.25)}
+.sticker.sticker-cover{position:relative;top:auto;right:auto;margin-top:auto;align-self:flex-start}
 .sticker{position:absolute;z-index:9;top:150px;right:40px;width:210px;height:210px;border-radius:50%;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;transform:rotate(9deg);box-shadow:0 20px 40px rgba(22,19,14,.22);padding:24px}
 .sticker b{font-size:52px;font-weight:900;letter-spacing:-2px;line-height:.95}
 .sticker span{font-size:22px;font-weight:800;letter-spacing:2px;text-transform:uppercase;margin-top:8px;line-height:1.25}
@@ -790,10 +812,11 @@ def cert_html(hook):
 def sticker_html(big, side=None):
     if not big:
         return ""
-    # cover sticker sits on the photo-side corner, clear of headline
-    pos = (f' style="{side}:48px;{"right:auto;" if side == "left" else ""}'
-           f'top:170px"') if side else ""
-    return (f'<div class="sticker"{pos}><b>{esc(big.get("value",""))}</b>'
+    # v13: cover badge is static on the TEXT side, never over the
+    # photo, and replaces the big number (no duplicate fact)
+    val = big.get("value", "")
+    fs = 34 if len(val) > 7 else 42 if len(val) > 5 else 52
+    return (f'<div class="sticker sticker-cover"><b style="font-size:{fs}px">{esc(val)}</b>'
             f'<span>{esc(big.get("label",""))}</span></div>')
 
 
@@ -815,7 +838,7 @@ def cover_slide(f, content, i, n, photo, country, variant, side="right", decor=0
     elif decor == 1:
         decor_html, bignum = cert_html(hook), ""
     elif decor in (2, 3):
-        decor_html = sticker_html(big, side)
+        decor_html, bignum = sticker_html(big, side), ""
     deadline = clean(hook.get("date", ""))
     foot_left = (f"deadline {deadline.lower()}" if deadline
                  and deadline.upper() != "OPEN NOW" else "insurab.com")
@@ -859,9 +882,7 @@ def rows_slide(s, i, n, deadline, variant, photo=None, side="right"):
 <div class="rows ruled{" has-docs" if docs else ""}">{body}</div>{docs}{strip}
 {foot("deadline " + deadline.lower() if deadline else "insurab.com", i, n)}"""
     cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
-    sticker = sticker_html(s.get("big")) if s.get("kind") == "funding" else ""
-    return (f'<section class="{cls}">{sticker}'
-            f'{inner}</section>')
+    return f'<section class="{cls}">{inner}</section>' 
 
 
 def dates_slide(s, i, n, deadline, variant, photo=None, side="right"):
@@ -941,7 +962,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
                                    "photo-cta.png", cta_side)
     except Exception as exc:
         print(f"photo treatment failed: {exc}")
-    print(f"carousel v12 decor={decor} variant={variant} accent={accent} highlight={hl} "
+    print(f"carousel v13 decor={decor} variant={variant} accent={accent} highlight={hl} "
           f"photo_side={side} cta_side={cta_side} "
           f"photos={[c['source'] for _p, c in photos]} "
           f"cover_id={f['_photo_ids'][0] if f['_photo_ids'] else None} "
@@ -966,7 +987,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     body_html = "".join(sections).replace("__ACCENT__", accent)
     html = (f"<!doctype html><html><head><meta charset='utf-8'>"
             f"<style>{css}</style></head><body>{body_html}</body></html>")
-    html_path = os.path.join(outdir, "carousel-v12.html")
+    html_path = os.path.join(outdir, "carousel-v13.html")
     with open(html_path, "w") as fh:
         fh.write(html)
     from playwright.sync_api import sync_playwright
