@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Fetch Insurab article facts, render chosen style, upload JPGs to
-WordPress media, send preview back to the Cloudflare Worker.
+"""Fetch Insurab article facts, render chosen style, send JPGs to
+Cloudflare Worker KV, send preview back to the Cloudflare Worker.
 Facts come only from the article page. Nothing is posted here."""
 import base64, html, json, os, re, sys, urllib.request
 
@@ -36,16 +36,6 @@ def caption(f):
             "Eligibility, benefits and deadlines are subject to official terms.\n\n"
             "#scholarships #studyabroad #internationalstudents #opportunities")
 
-def upload_wp(path):
-    name = os.path.basename(path)
-    req = urllib.request.Request(
-        "https://insurab.com/wp-json/wp/v2/media",
-        data=open(path, "rb").read(), method="POST",
-        headers={"Content-Disposition": f'attachment; filename="{name}"',
-                 "Content-Type": "image/jpeg",
-                 "Authorization": "Basic " + base64.b64encode(
-                     f"{os.environ['WP_USER']}:{os.environ['WP_APP_PASSWORD']}".encode()).decode()})
-    return json.load(urllib.request.urlopen(req, timeout=60))["source_url"]
 
 def short(s, n=70):
     s = (s or "").strip()
@@ -87,9 +77,9 @@ def main():
     for x in files:
         y = x.rsplit(".", 1)[0] + ".jpg"
         Image.open(x).convert("RGB").save(y, quality=92); jpgs.append(y)
-    urls = [upload_wp(y) for y in jpgs]
+    images = [base64.b64encode(open(y, "rb").read()).decode() for y in jpgs]
     req = urllib.request.Request(os.environ["WORKER_URL"].rstrip("/") + "/preview-ready",
-        data=json.dumps({"job_id": JOB, "image_urls": urls, "caption": caption(f)}).encode(),
+        data=json.dumps({"job_id": JOB, "images_b64": images, "caption": caption(f)}).encode(),
         headers={"content-type": "application/json",
                  "x-callback-secret": os.environ["CALLBACK_SECRET"]})
     print(urllib.request.urlopen(req, timeout=30).read().decode())
