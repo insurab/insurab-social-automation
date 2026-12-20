@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Insurab carousel v10 (reference-style photo, side rotates, cover!=CTA photo): real photo, rotating design, new colours per post.
+"""Insurab carousel v11 decoration system: rotating decor per post
+(blob deadline / certificate mockup / skyline+sticker / arch photo,
+plus sticker, scribble underline, skyline, ruled lines, progress
+dots on inner slides). Cover heading in one corner, half the page
+clear photo/decor, low text - not title+text everywhere. Keeps v10:
+reference-style photo, side rotates, cover!=CTA photo, real photo,
+rotating design, new colours per post.
 
 Competitor pattern (inspired, not copied): huge lowercase benefit hook with
 italic serif accent word, one badge, low text, one idea per slide.
@@ -67,6 +73,14 @@ def photo_side_for(url, title=""):
     so consecutive posts do not all put the photo on the same side."""
     key = (url or title or "insurab").strip().lower()
     return "left" if int(hashlib.sha256(key.encode()).hexdigest(), 16) % 2 == 0 else "right"
+
+
+def decor_for(url, title=""):
+    """v11 decor rotation per post: 0 blob deadline, 1 certificate
+    mockup, 2 skyline+sticker, 3 arch photo cover. Inner slides
+    always get sticker/scribble/skyline/ruled/dots accents."""
+    key = ((url or title or "insurab").strip().lower() + "decor-v11")
+    return int(hashlib.sha256(key.encode()).hexdigest(), 16) % 4
 
 
 def highlight_for(accent_hex):
@@ -506,6 +520,17 @@ def treat_inner(src, outdir, side):
     return out
 
 
+def treat_arch(src, outdir, name="photo-arch.png"):
+    """Clear arch-cropped photo (reference Stanford treatment)."""
+    from PIL import Image, ImageEnhance
+    im = Image.open(src).convert("RGB")
+    base = _crop_cover(im, 520, 760, focus_y=0.35, focus_x=0.5)
+    base = ImageEnhance.Color(base).enhance(0.85)
+    out = os.path.join(outdir, name)
+    base.save(out)
+    return out
+
+
 def treat_photo(src, outdir, accent, variant, side="right"):
     """Back-compat: (cover, cta, inner) from one source. Production
     uses treat_hero per photo so cover and CTA differ."""
@@ -540,17 +565,17 @@ h1.hook-long{font-size:94px}h1.hook-xlong{font-size:84px;letter-spacing:-3px}
 .foot .arrow{font-size:52px;line-height:1;letter-spacing:0}
 .foot .close-mark{font-size:30px;line-height:1}
 .foot .count{display:flex;align-items:center;gap:22px;white-space:nowrap;margin-left:auto;padding-left:40px}
-h2{flex-shrink:0;margin-top:44px;max-width:720px;position:relative;font-size:94px;line-height:.98;font-weight:900;letter-spacing:-4px;text-transform:lowercase;z-index:8}
+h2{flex-shrink:0;margin-top:30px;max-width:720px;position:relative;font-size:94px;line-height:.98;font-weight:900;letter-spacing:-4px;text-transform:lowercase;z-index:8}
 h2 .serif{color:__ACCENT__}
 .rows{margin-top:36px;z-index:8;display:flex;flex-direction:column;flex:1;min-height:0;justify-content:space-evenly}
 .row{display:flex;gap:34px;align-items:flex-start}
 .row .n{font-family:SerifIt,serif;font-style:italic;font-size:56px;line-height:1;min-width:82px;color:__ACCENT__}
 .row h3{font-size:50px;font-weight:850;line-height:1.12;text-transform:lowercase;letter-spacing:-.5px}
 .row p{margin-top:10px;font-size:37px;font-weight:550;line-height:1.38;opacity:.88;max-width:780px}
-.docs{flex-shrink:0;margin-top:20px;z-index:8}
+.docs{flex-shrink:0;margin-top:14px;z-index:8}
 .docs .docs-title{font-size:22px;font-weight:800;letter-spacing:3px;text-transform:uppercase;opacity:.7;margin-bottom:16px}
 .chips{display:flex;flex-wrap:wrap;gap:14px}
-.chip{font-size:29px;font-weight:700;padding:14px 26px;border-radius:999px;border:3px solid __ACCENT__}
+.chip{font-size:27px;font-weight:700;padding:11px 24px;border-radius:999px;border:3px solid __ACCENT__}
 .bigstrip{margin-top:30px;z-index:8;display:flex;align-items:baseline;gap:22px}
 .bigstrip b{font-size:110px;font-weight:900;letter-spacing:-5px;line-height:.9;color:__ACCENT__}
 .bigstrip span{font-size:31px;font-weight:750;text-transform:lowercase}
@@ -614,10 +639,38 @@ h2 .serif{color:__ACCENT__}
 .v2 .foot{border-top:3px solid __ACCENT__}
 .v2 .rows{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-content:space-evenly}
 .v2 .row-wide{grid-column:1/-1}
-.v2 .row{background:#fff;border:2px solid rgba(22,19,14,.12);border-top:14px solid __ACCENT__;border-radius:28px;padding:28px 34px;flex-direction:column;gap:16px;box-shadow:0 16px 34px rgba(22,19,14,.08)}
+.v2 .row{background:#fff;border:2px solid rgba(22,19,14,.12);border-top:14px solid __ACCENT__;border-radius:28px;padding:22px 32px;flex-direction:column;gap:16px;box-shadow:0 16px 34px rgba(22,19,14,.08)}
 .v2 .row h3{font-size:44px}.v2 .row p{font-size:34px}
 .v2 .rows.date-rows{display:flex;flex-direction:column}
 .v2 .date-row{background:#fff;border-top:14px solid __ACCENT__;width:100%}
+/* ---- v11 decoration system ---- */
+.dots{display:flex;gap:12px;align-items:center;margin:0 auto}
+.dots i{width:14px;height:14px;border-radius:50%;background:currentColor;opacity:.28}
+.dots i.on{opacity:1;width:34px;border-radius:999px}
+.hero .dots{color:__ACCENT__}
+.blob{margin-top:auto;z-index:8;width:560px;min-height:500px;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;justify-content:center;padding:64px 72px;border-radius:58% 42% 55% 45%/48% 56% 44% 52%;transform:rotate(-2deg)}
+.blob .b-small{font-size:24px;font-weight:800;letter-spacing:4px;text-transform:uppercase;opacity:.85}
+.blob .b-date{font-size:132px;font-weight:900;letter-spacing:-6px;line-height:.95;text-transform:lowercase;margin-top:18px}
+.blob .b-sub{font-family:SerifIt,serif;font-style:italic;font-size:44px;margin-top:20px;line-height:1.15}
+.cert{margin-top:auto;z-index:8;width:560px;background:#fffdf4;color:#16130e;border:3px solid #c9a86a;outline:2px solid #e7d9b8;outline-offset:-16px;padding:52px 56px 44px;transform:rotate(-4deg);box-shadow:0 30px 60px rgba(22,19,14,.22);position:relative}
+.cert .c-small{font-size:21px;font-weight:800;letter-spacing:4px;text-transform:uppercase;color:#8a6d3b;text-align:center}
+.cert .c-name{font-family:SerifIt,serif;font-style:italic;font-size:76px;text-align:center;margin-top:26px;line-height:1.05}
+.cert .c-line{height:3px;background:#c9a86a;margin:30px 30px 24px}
+.cert .c-prog{padding:0 96px;font-size:29px;font-weight:750;text-align:center;line-height:1.3;text-transform:lowercase}
+.cert .c-note{font-size:24px;text-align:center;opacity:.65;margin-top:16px}
+.cert .seal{position:absolute;right:34px;bottom:30px;width:84px;height:84px;border-radius:50%;background:radial-gradient(circle,#e8c877,#b98a2e);color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:900;letter-spacing:.5px;transform:rotate(10deg);box-shadow:0 10px 24px rgba(22,19,14,.25)}
+.sticker{position:absolute;z-index:9;top:150px;right:40px;width:210px;height:210px;border-radius:50%;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;transform:rotate(9deg);box-shadow:0 20px 40px rgba(22,19,14,.22);padding:24px}
+.sticker b{font-size:52px;font-weight:900;letter-spacing:-2px;line-height:.95}
+.sticker span{font-size:22px;font-weight:800;letter-spacing:2px;text-transform:uppercase;margin-top:8px;line-height:1.25}
+.skyline{position:absolute;left:0;right:0;bottom:0;height:260px;z-index:0;opacity:.22;pointer-events:none}
+.skyline svg{width:100%;height:100%;display:block}
+.scribble{display:block;flex-shrink:0;margin-top:8px;z-index:8;position:relative}
+.arch-photo{position:absolute;z-index:2;top:260px;width:370px;height:600px;object-fit:cover;border-radius:999px 999px 28px 28px;box-shadow:0 30px 60px rgba(22,19,14,.20)}
+.arch-right{right:48px}.arch-left{left:40px}
+.cover-arch{top:430px;height:720px;width:470px;right:40px}.cover-arch.arch-left{left:40px;right:auto}
+.rows.ruled .row{border-bottom:2px solid rgba(22,19,14,.22);padding-bottom:26px}
+.v1 .rows.ruled .row,.v2 .rows.ruled .row{border-bottom:none;box-shadow:inset 0 -3px 0 rgba(22,19,14,.14),0 14px 30px rgba(22,19,14,.08)}
+.hero .eyebrow{margin-top:40px}
 """
 
 
@@ -634,7 +687,10 @@ def foot(left, i=0, n=0):
     # last slide: closing mark, no forward arrow
     mark = ('<span class="close-mark">&#9632;</span>' if i == n
             else '<span class="arrow">&#10230;</span>')
+    dots = "".join(f'<i class="{"on" if k == i else ""}"></i>'
+                   for k in range(1, n + 1)) if n else ""
     return (f'<div class="foot"><span>{esc(left)}</span>'
+            f'<span class="dots">{dots}</span>'
             f'<span class="count">{count}{mark}</span></div>')
 
 
@@ -653,7 +709,57 @@ def _wrap(variant, inner):
     return inner  # v9: text left 55% every variant, photo right 45%
 
 
-def cover_slide(f, content, i, n, photo, country, variant, side="right"):
+def skyline_svg():
+    """City skyline silhouette decor (faded, bottom of slide)."""
+    buildings = [(0,120,70),(70,190,55),(125,90,80),(205,230,60),
+                 (265,140,75),(340,200,50),(390,105,85),(475,250,65),
+                 (540,150,70),(610,210,55),(665,95,80),(745,180,60),
+                 (805,240,70),(875,130,75),(950,195,60),(1010,110,70)]
+    rects = "".join(f'<rect x="{x}" y="{260-h}" width="{w}" height="{h}"/>'
+                    for x, h, w in buildings)
+    return (f'<div class="skyline"><svg viewBox="0 0 1080 260" '
+            f'preserveAspectRatio="none" fill="__ACCENT__">{rects}'
+            f'<polygon points="507,10 522,60 492,60"/></svg></div>')
+
+
+def scribble_svg():
+    return ('<svg class="scribble" width="360" height="26" viewBox="0 0 360 26">'
+            '<path d="M4 16 C 70 4, 130 24, 195 12 S 320 6, 356 14" '
+            'fill="none" stroke="__ACCENT__" stroke-width="7" '
+            'stroke-linecap="round"/></svg>')
+
+
+def blob_html(hook):
+    date = clean(hook.get("date", ""))
+    m = re.match(r"(\d{1,2} \w{3})\s*(\d{4})?", date)
+    big = m.group(1).lower() if m else (date.lower() or "open now")
+    year = m.group(2) if m and m.group(2) else ""
+    typ = clean(hook.get("pill", "")).split("·")[-1].strip().lower()
+    return (f'<div class="blob"><div class="b-small">applications close</div>'
+            f'<div class="b-date">{esc(big)}.</div>'
+            f'<div class="b-sub">{esc((typ + " " + year).strip())}</div></div>')
+
+
+def cert_html(hook):
+    prog = clean(hook.get("pill", "")).split("·")[0].strip()
+    return ('<div class="cert"><div class="c-small">certificate</div>'
+            '<div class="c-name">Your Name</div><div class="c-line"></div>'
+            f'<div class="c-prog">{esc(prog.lower())}</div>'
+            '<div class="c-note">imagine your name here</div>'
+            '<div class="seal">INSURAB</div></div>')
+
+
+def sticker_html(big, side=None):
+    if not big:
+        return ""
+    # cover sticker sits on the photo-side corner, clear of headline
+    pos = (f' style="{side}:48px;{"right:auto;" if side == "left" else ""}'
+           f'top:170px"') if side else ""
+    return (f'<div class="sticker"{pos}><b>{esc(big.get("value",""))}</b>'
+            f'<span>{esc(big.get("label",""))}</span></div>')
+
+
+def cover_slide(f, content, i, n, photo, country, variant, side="right", decor=0, arch_photo=None):
     hook = content["slides"][0]
     title = hook_html(content, country)
     sub = clean(hook.get("sub", ""))
@@ -663,6 +769,20 @@ def cover_slide(f, content, i, n, photo, country, variant, side="right"):
               f'<span>{esc(big.get("label",""))}</span></div>') if big else ""
     img = (f'<img class="photo{" photo-left" if side == "left" else ""}" '
            f'src="{file_url(photo)}">') if photo else ""
+    # v11: heading top corner, half page clear photo/decor, low text.
+    # Decor replaces the big-number block so cover is not text everywhere.
+    decor_html, sky = "", ""
+    if decor == 0:
+        decor_html, bignum = blob_html(hook), ""
+    elif decor == 1:
+        decor_html, bignum = cert_html(hook), ""
+    elif decor == 2:
+        sky = skyline_svg()
+        decor_html = sticker_html(big, side)
+    elif decor == 3 and arch_photo:
+        img = (f'<img class="arch-photo cover-arch arch-{side}" '
+               f'src="{file_url(arch_photo)}">')
+        decor_html = sticker_html(big, side)
     deadline = clean(hook.get("date", ""))
     foot_left = (f"deadline {deadline.lower()}" if deadline
                  and deadline.upper() != "OPEN NOW" else "insurab.com")
@@ -674,10 +794,10 @@ def cover_slide(f, content, i, n, photo, country, variant, side="right"):
     inner = f"""{head(i, n, variant, "")}
 <div class="eyebrow">{esc(clean(hook.get("pill", "")))}</div>
 <h1 class="{h1_class}">{title}</h1>
-<div class="sub">{esc(sub)}</div>{warning}{bignum}
+<div class="sub">{esc(sub)}</div>{warning}{decor_html}{bignum}
 {foot(foot_left, i, n)}"""
     return (f'<section class="slide hero side-{side} v{variant}">'
-            f'<div class="grain"></div>{img}{_wrap(variant, inner)}</section>')
+            f'<div class="grain"></div>{sky}{img}{_wrap(variant, inner)}</section>')
 
 
 def rows_slide(s, i, n, deadline, variant, photo=None, side="right"):
@@ -702,14 +822,15 @@ def rows_slide(s, i, n, deadline, variant, photo=None, side="right"):
         strip = (f'<div class="bigstrip"><b>{esc(s["big"]["value"])}</b>'
                  f'<span>{esc(s["big"]["label"])}</span></div>')
     inner = f"""{head(i, n, variant, s.get("tag", ""), inner=True)}
-<h2>{esc(plain)} <span class="serif">{esc(accent)}</span></h2>
-<div class="rows">{body}</div>{docs}{strip}
+<h2>{esc(plain)} <span class="serif">{esc(accent)}</span></h2>{scribble_svg()}
+<div class="rows ruled">{body}</div>{docs}{strip}
 {foot("deadline " + deadline.lower() if deadline else "insurab.com", i, n)}"""
     cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
     img = (f'<img class="inner-photo'
            f'{" inner-photo-left" if side == "left" else ""}" '
            f'src="{file_url(photo)}">') if photo else ""
-    return (f'<section class="{cls}"><div class="grain"></div>{img}'
+    sticker = sticker_html(s.get("big")) if s.get("kind") == "funding" else ""
+    return (f'<section class="{cls}"><div class="grain"></div>{img}{sticker}'
             f'{inner}</section>')
 
 
@@ -728,23 +849,27 @@ def dates_slide(s, i, n, deadline, variant, photo=None, side="right"):
     if s.get("warning"):
         save = f'<div class="warning">{esc(clean(s["warning"]))}</div>' + save
     inner = f"""{head(i, n, variant, s.get("tag", "Deadlines"), inner=True)}
-<h2>key <span class="serif">dates</span></h2>
-<div class="rows date-rows">{body}</div>{save}
+<h2>key <span class="serif">dates</span></h2>{scribble_svg()}
+<div class="rows date-rows ruled">{body}</div>{save}
 {foot("deadline " + deadline.lower() if deadline else "insurab.com", i, n)}"""
     cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
     img = (f'<img class="inner-photo'
            f'{" inner-photo-left" if side == "left" else ""}" '
            f'src="{file_url(photo)}">') if photo else ""
-    return (f'<section class="{cls}"><div class="grain"></div>{img}'
+    return (f'<section class="{cls}"><div class="grain"></div>{skyline_svg()}{img}'
             f'{inner}</section>')
 
 
-def cta_slide(s, i, n, photo, variant, side="right"):
+def cta_slide(s, i, n, photo, variant, side="right", arch_photo=None):
     kw = clean(s.get("keyword", "INSURAB")).lower()
     path = clean(s.get("path", ""))
-    img = (f'<img class="photo cta-photo'
-           f'{" photo-left" if side == "left" else ""}" '
-           f'src="{file_url(photo)}">') if photo else ""
+    if arch_photo:
+        img = (f'<img class="arch-photo arch-{side}" '
+               f'src="{file_url(arch_photo)}">')
+    else:
+        img = (f'<img class="photo cta-photo'
+               f'{" photo-left" if side == "left" else ""}" '
+               f'src="{file_url(photo)}">') if photo else ""
     kw_size = 64 if len(kw) > 9 else 78 if len(kw) > 7 else 92
     inner = f"""{head(i, n, variant, "")}
 <div class="eyebrow">want the link?</div>
@@ -754,7 +879,7 @@ def cta_slide(s, i, n, photo, variant, side="right"):
 <div class="path">insurab.com{esc(path)}</div>
 {foot("insurab.com", i, n)}"""
     return (f'<section class="slide hero cta side-{side} v{variant}">'
-            f'<div class="grain"></div>{img}{_wrap(variant, inner)}</section>')
+            f'<div class="grain"></div>{skyline_svg()}{img}{_wrap(variant, inner)}</section>')
 
 
 def render_visual_carousel(f, content, outdir, country="", url=""):
@@ -769,6 +894,8 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
         warm[seed % len(warm)] if variant == 1 else "#2f5d50"
     hl = highlight_for(accent)
     side = photo_side_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
+    decor = decor_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
+    f["_decor"] = decor
     cta_side = "left" if side == "right" else "right"
     photos = fetch_real_photos(f, country, outdir, url)
     credit = photos[0][1] if photos else None
@@ -782,7 +909,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     if photos:
         with open(os.path.join(outdir, "photo-credit.txt"), "w") as fh:
             fh.write(json.dumps([c for _p, c in photos], indent=1))
-    cover_photo = cta_photo = inner_photo = None
+    cover_photo = cta_photo = inner_photo = cover_arch = cta_arch = None
     try:
         if photos:
             cover_photo = treat_hero(photos[0][0], outdir,
@@ -794,9 +921,12 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
         if len(photos) > 1:
             cta_photo = treat_hero(photos[1][0], outdir,
                                    "photo-cta.png", cta_side)
+            cta_arch = treat_arch(photos[1][0], outdir, "photo-cta-arch.png")
+        if photos:
+            cover_arch = treat_arch(photos[0][0], outdir, "photo-cover-arch.png")
     except Exception as exc:
         print(f"photo treatment failed: {exc}")
-    print(f"carousel v10 variant={variant} accent={accent} highlight={hl} "
+    print(f"carousel v11 decor={decor} variant={variant} accent={accent} highlight={hl} "
           f"photo_side={side} cta_side={cta_side} "
           f"photos={[c['source'] for _p, c in photos]} "
           f"cover_id={f['_photo_ids'][0] if f['_photo_ids'] else None} "
@@ -808,19 +938,22 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     for i, s in enumerate(slides, 1):
         if s["type"] == "hook":
             sections.append(cover_slide(f, content, i, n, cover_photo,
-                                        country, variant, side))
+                                        country, variant, side, decor,
+                                        cover_arch))
         elif s["type"] == "dates":
             sections.append(dates_slide(s, i, n, deadline, variant, inner_photo, side))
         elif s["type"] == "cta":
-            sections.append(cta_slide(s, i, n, cta_photo, variant, cta_side))
+            sections.append(cta_slide(s, i, n, cta_photo, variant, cta_side,
+                                      cta_arch if decor in (0, 1) else None))
         else:
             sections.append(rows_slide(s, i, n, deadline, variant, inner_photo, side))
     css = (CSS.replace("__FONTS__", file_url(os.path.join(ASSETS, "fonts")))
               .replace("__CREAM__", CREAM).replace("__INK__", INK)
               .replace("__HL__", hl).replace("__ACCENT__", accent))
+    body_html = "".join(sections).replace("__ACCENT__", accent)
     html = (f"<!doctype html><html><head><meta charset='utf-8'>"
-            f"<style>{css}</style></head><body>{''.join(sections)}</body></html>")
-    html_path = os.path.join(outdir, "carousel-v10.html")
+            f"<style>{css}</style></head><body>{body_html}</body></html>")
+    html_path = os.path.join(outdir, "carousel-v11.html")
     with open(html_path, "w") as fh:
         fh.write(html)
     from playwright.sync_api import sync_playwright

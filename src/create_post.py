@@ -799,6 +799,15 @@ def qa_checklist(content, f=None):
         "fetch_real_photos" in css_src and "_photo_cta" in css_src
         and (len(_ids) < 2 or _ids[0] != _ids[1]),
         str(_ids))
+    add("v11 decor rotation (blob/cert/skyline+sticker/arch)",
+        "def decor_for" in css_src and ".blob{" in css_src
+        and ".cert{" in css_src and "skyline_svg" in css_src
+        and ".arch-photo{" in css_src
+        and (not f or f.get("_decor") in (None, 0, 1, 2, 3)),
+        str((f or {}).get("_decor")))
+    add("v11 inner decor accents (sticker/scribble/ruled/dots)",
+        ".sticker{" in css_src and "scribble_svg" in css_src
+        and "rows ruled" in css_src and 'class="dots"' in css_src)
     add("v10 inner photo strip only top, cover side, faded",
         ".inner-photo{position:absolute;z-index:1;right:0;top:96px" in css_src.replace(" ", "")
         and ".inner-photo-left{left:0;right:auto}" in css_src.replace(" ", ""))
