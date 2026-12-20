@@ -20,4 +20,5 @@ jobs:
           JOB_ID: ${{ inputs.job_id }}
           WORKER_URL: ${{ secrets.WORKER_URL }}
           CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: python3 src/create_post.py
