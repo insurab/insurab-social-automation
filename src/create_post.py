@@ -259,6 +259,48 @@ def make_rows(items, limit=4, tags=None, skip_labels=(), funding=False, require_
         rows.append(row)
     return rows
 
+def clean_slide_line(s, max_len=110):
+    """Return a complete, QA-clean line or '' (never a truncated one).
+    Strips hedge adverbs and duplicated sentence fragments that are
+    legitimate in article prose but must not reach a slide; anything
+    still failing validate_line is dropped by the caller, so the
+    fake/truncated protection in QA is not weakened."""
+    t = re.sub(r"\s+", " ", html.unescape(s or "")).strip()
+    if not t:
+        return ""
+    t = re.sub(r"\b(usually|generally),?\s*", "", t, flags=re.I)
+    t = re.sub(r"\s+", " ", t).strip()
+    # drop a repeated opening fragment: "Check eligibility first. First, confirm..."
+    t = re.sub(r"^(.{8,60}?[.!?])\s+(first|next|then|finally)[,.]?\s+",
+               r"\1 ", t, flags=re.I)
+    if not validate_line(t, max_len):
+        return t
+    sent = complete_sentence(t, max_len)
+    return sent if sent and not validate_line(sent, max_len) else ""
+
+def document_chips(f):
+    """Document chips merged into the eligibility slide. Fallbacks so a
+    variant article layout (long labels, documents under How/Requirements
+    headings) never leaves the slide without chips."""
+    chips = []
+    def add(raw):
+        chip = re.split(r"[:;,—-]\s", str(raw), maxsplit=1)[0].strip().rstrip(".")
+        chip = re.sub(r"\s+", " ", chip)
+        if 2 <= len(chip) <= 34 and chip.lower() not in [c.lower() for c in chips] \
+                and not validate_line(chip, 34):
+            chips.append(chip)
+    for d in f.get("Documents", []):
+        add(d)
+    if len(chips) < 3:  # scan other fact lists for document-like items
+        doc_words = ("statement", "transcript", "cv", "resume", "letter",
+                     "certificate", "passport", "gpa", "score", "form",
+                     "proposal", "essay", "reference")
+        for key in ("How", "Eligibility", "Benefits"):
+            for item in f.get(key, []):
+                if any(w in item.lower() for w in doc_words):
+                    add(item)
+    return chips[:5]
+
 def benefit_tag(label, rest, i):
     if "not covered" in label:
         return ["t4", "Not covered"]
@@ -622,8 +664,7 @@ def build_content(f):
     # exact degree-completion requirement stays verbatim (date included)
     for r in rows:
         r["s"] = esc(fmt_date(html.unescape(r["s"])))
-    docs = [d.split(":")[0].strip() for d in f["Documents"][:5]
-            if len(d.split(":")[0].strip()) <= 34]
+    docs = document_chips(f)
     how_first = make_rows(f["How"], 1, require_desc=True)
     slides.append({"type": "rows", "kind": "eligibility",
                    "tag": "Eligibility · Documents",
@@ -674,6 +715,32 @@ def build_content(f):
 
     slides.append({"type": "cta", "keyword": keyword, "path": path,
                    "big": big})
+    # Final sanitise: every slide line must be complete and QA-clean.
+    # Lines that cannot be cleaned are dropped/replaced, never shown
+    # truncated; QA below still blocks anything that slips through.
+    for s in slides:
+        if s.get("sub"):
+            s["sub"] = esc(clean_slide_line(html.unescape(s["sub"])) or
+                           "Check the full guide before you apply.")
+        if s.get("warning"):
+            s["warning"] = esc(clean_slide_line(html.unescape(s["warning"])))
+        kept = []
+        for r in s.get("rows", []):
+            limit = 110
+            b = clean_slide_line(html.unescape(r.get("b", "")), 90)
+            desc = clean_slide_line(html.unescape(r.get("s", "")), limit)
+            if not b:
+                continue
+            if s["type"] == "rows" and not desc:
+                desc = ("Not covered by this programme."
+                        if b.lower().startswith("not covered")
+                        else "See the full guide for the exact rule.")
+            r["b"], r["s"] = esc(b), esc(desc)
+            kept.append(r)
+        if s.get("rows") is not None:
+            s["rows"] = kept
+            for i, r in enumerate(kept, 1):
+                r["n"] = f"{i:02d}"
     content = {"name": "post", "theme": theme_for(f), "slides": slides,
                "keyword": keyword, "path": path}
     issues = validate_content(content)
@@ -716,7 +783,7 @@ def validate_content(content):
             texts += [s["hook"]["text"].replace("[[", "").replace("]]", ""),
                       s.get("sub", "")]
         for r in s.get("rows", []):
-            limit = 90 if s["type"] == "dates" else 110
+            limit = 110  # full date+time+timezone must never be cut to fit
             texts += [html.unescape(r.get("b", ""))]
             if r.get("s"):
                 err = validate_line(html.unescape(r["s"]), limit)
