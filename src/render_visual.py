@@ -419,16 +419,24 @@ def treat_photo(src, outdir, accent, variant):
         return base
 
     def band(w, h):
-        base = ImageEnhance.Color(_crop_cover(im, w, h, focus_y=0.4)).enhance(1.02)
-        base.putalpha(_blend_alpha(w, h, 255))
+        # clear full photo, fade only at the right edge into background
+        from PIL import Image as _Im, ImageFilter as _F
+        base = ImageEnhance.Color(_crop_cover(im, w, h, focus_y=0.4)).enhance(1.05)
+        alpha = _Im.new("L", (160, 8), 0)
+        px = alpha.load()
+        for x in range(160):
+            v = 255 if x < 118 else int(255 * max(0.0, 1 - (x - 118) / 42.0))
+            for y in range(8):
+                px[x, y] = v
+        base.putalpha(alpha.resize((w, h)).filter(_F.GaussianBlur(4)))
         return base
 
     cover = os.path.join(outdir, "photo-cover.png")
     cta = os.path.join(outdir, "photo-cta.png")
     if variant == 1:
-        arch(350, 460).save(cover); arch(320, 420).save(cta)
+        arch(350, 460).save(cover); arch(260, 340).save(cta)
     elif variant == 2:
-        band(400, 1350).save(cover); band(360, 1350).save(cta)
+        band(470, 1350).save(cover); band(470, 1350).save(cta)
     else:
         blended(520, 900, 215).save(cover); blended(460, 820, 190).save(cta)
     return cover, cta
@@ -439,7 +447,7 @@ CSS = """
 @font-face{font-family:SerifIt;src:url(__FONTS__/NotoSerifDisplay-BoldItalic.ttf);font-style:italic}
 *{margin:0;padding:0;box-sizing:border-box;font-family:Inter,sans-serif}
 body{background:#ddd}
-.slide{width:1080px;height:1350px;position:relative;overflow:hidden;display:flex;flex-direction:column;padding:52px 64px 44px}
+.slide{width:1080px;height:1350px;position:relative;overflow:hidden;display:flex;flex-direction:column;padding:52px 64px 64px}
 .head{width:100%;display:flex;justify-content:space-between;align-items:flex-start;z-index:8}
 .brand{display:flex;align-items:center;gap:7px}
 .brand img{height:21px;opacity:.85}.brand span{font-weight:700;font-size:19px;letter-spacing:.4px;text-transform:lowercase;opacity:.82}
@@ -452,34 +460,37 @@ h1.hook-long{font-size:100px}h1.hook-xlong{font-size:88px;letter-spacing:-3px}
 .sub{margin-top:34px;font-size:38px;font-weight:650;line-height:1.35;max-width:700px;z-index:8}
 .bignum{margin-top:auto;z-index:8;display:flex;align-items:baseline;gap:26px}
 .bignum b{font-size:190px;font-weight:900;letter-spacing:-8px;line-height:.9}
-.bignum span{font-size:34px;font-weight:750;line-height:1.25;max-width:340px;text-transform:lowercase}
-.foot{margin-top:34px;display:flex;justify-content:space-between;align-items:center;z-index:8;padding-top:24px;font-size:25px;font-weight:700;letter-spacing:2px;text-transform:uppercase}
+.bignum span{font-size:32px;font-weight:750;line-height:1.25;max-width:400px;text-transform:lowercase}
+.foot{flex-shrink:0;margin-top:34px;display:flex;justify-content:space-between;align-items:center;z-index:8;padding-top:24px;font-size:25px;font-weight:700;letter-spacing:2px;text-transform:uppercase}
 .foot .arrow{font-size:52px;line-height:1;letter-spacing:0}
 .foot .close-mark{font-size:30px;line-height:1}
 .foot .count{display:flex;align-items:center;gap:22px;white-space:nowrap;margin-left:auto;padding-left:40px}
-h2{margin-top:64px;font-size:104px;line-height:.98;font-weight:900;letter-spacing:-4px;text-transform:lowercase;z-index:8}
+h2{flex-shrink:0;margin-top:44px;font-size:94px;line-height:.98;font-weight:900;letter-spacing:-4px;text-transform:lowercase;z-index:8}
 h2 .serif{color:__ACCENT__}
-.rows{margin-top:44px;z-index:8;display:flex;flex-direction:column;flex:1;justify-content:space-evenly}
+.rows{margin-top:36px;z-index:8;display:flex;flex-direction:column;flex:1;min-height:0;justify-content:space-evenly}
 .row{display:flex;gap:34px;align-items:flex-start}
 .row .n{font-family:SerifIt,serif;font-style:italic;font-size:56px;line-height:1;min-width:82px;color:__ACCENT__}
-.row h3{font-size:48px;font-weight:850;line-height:1.12;text-transform:lowercase;letter-spacing:-.5px}
-.row p{margin-top:10px;font-size:33px;font-weight:550;line-height:1.38;opacity:.88;max-width:780px}
-.docs{margin-top:30px;z-index:8}
+.row h3{font-size:50px;font-weight:850;line-height:1.12;text-transform:lowercase;letter-spacing:-.5px}
+.row p{margin-top:10px;font-size:37px;font-weight:550;line-height:1.38;opacity:.88;max-width:780px}
+.docs{flex-shrink:0;margin-top:20px;z-index:8}
 .docs .docs-title{font-size:22px;font-weight:800;letter-spacing:3px;text-transform:uppercase;opacity:.7;margin-bottom:16px}
 .chips{display:flex;flex-wrap:wrap;gap:14px}
 .chip{font-size:29px;font-weight:700;padding:14px 26px;border-radius:999px;border:3px solid __ACCENT__}
 .bigstrip{margin-top:30px;z-index:8;display:flex;align-items:baseline;gap:22px}
 .bigstrip b{font-size:110px;font-weight:900;letter-spacing:-5px;line-height:.9;color:__ACCENT__}
 .bigstrip span{font-size:31px;font-weight:750;text-transform:lowercase}
-.saveprompt{margin-top:28px;z-index:8;font-size:34px;font-weight:800;line-height:1.35}
+.saveprompt{margin-top:20px;z-index:8;font-size:34px;font-weight:800;line-height:1.35}
+.warning{margin-top:22px;z-index:8;align-self:flex-start;font-size:32px;font-weight:800;line-height:1.3;padding:18px 28px;border-radius:22px;background:#f7f1e3;color:#7a2e3f;border:3px solid currentColor;max-width:760px}
+.v0 .warning,.v2 .warning{background:#fff;color:__ACCENT__}
+.date-row .dnote{margin-top:8px;font-size:26px;font-weight:650;opacity:.68}
 .date-row{align-items:baseline}
-.date-row .when{font-family:SerifIt,serif;font-style:italic;font-size:54px;line-height:1.08;min-width:0}
+.date-row .when{font-family:SerifIt,serif;font-style:italic;font-size:47px;line-height:1.08;min-width:0}
 .date-row .dlabel{font-size:24px;font-weight:800;letter-spacing:2.5px;text-transform:uppercase;opacity:.72;margin-bottom:8px}
 .date-row.hot .when{color:__ACCENT__}
-.cta .big{margin-top:90px;font-size:124px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8}
-.cta .kw{display:inline-block;max-width:100%;margin-top:46px;font-size:96px;font-weight:800;padding:24px 56px;border-radius:999px;transform:rotate(-2deg);z-index:8;background:__ACCENT__;color:#fff}
+.cta .big{max-width:620px;margin-top:80px;font-size:124px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8}
+.cta .kw{display:inline-block;align-self:flex-start;max-width:100%;margin-top:48px;font-size:104px;font-weight:850;padding:30px 68px;border-radius:999px;transform:rotate(-2deg);z-index:8;background:#f7f1e3;color:__ACCENT__;box-shadow:0 18px 40px rgba(22,19,14,.18)}
 .cta p{position:relative;z-index:8;margin-top:52px;font-size:38px;font-weight:650;line-height:1.4;max-width:800px}
-.cta .path{margin-top:26px;z-index:8;font-size:34px;font-weight:800;letter-spacing:.5px}
+.cta .path{max-width:640px;margin-top:26px;z-index:8;font-size:34px;font-weight:800;letter-spacing:.5px}
 .photo{position:absolute;z-index:1}
 /* ---- v0: cream editorial, blended destination photo right, ruled rows ---- */
 .v0{background:__CREAM__;color:__INK__}
@@ -497,41 +508,50 @@ h2 .serif{color:__ACCENT__}
 .v1 h2 .serif,.v1 .row .n{color:#fff}
 .v1 .mark{background:linear-gradient(transparent 54%,rgba(0,0,0,.42) 54%,rgba(0,0,0,.42) 96%,transparent 96%)}
 .v1 .photo{right:48px;top:210px;width:350px;height:460px;transform:rotate(3deg);filter:drop-shadow(0 30px 50px rgba(0,0,0,.35))}
-.v1 .cta-photo{right:48px;top:190px;width:320px;height:420px;transform:rotate(3deg)}
+.v1 .cta-photo{right:48px;bottom:170px;top:auto;width:260px;height:340px;transform:rotate(3deg);filter:drop-shadow(0 30px 50px rgba(0,0,0,.35))}
 .v1 h1{max-width:600px;font-size:100px}
 .v1 .sub{max-width:540px}
 .v1 .bignum b{color:#fff}
 .v1 .foot{border-top:3px solid rgba(255,255,255,.75)}
-.v1 .rows{gap:24px;justify-content:center}
-.v1 .row{background:rgba(255,255,255,.96);color:__INK__;border-radius:36px;padding:40px 44px}
-.v1 .row:nth-child(even){margin-left:64px}
+.v1 .rows{gap:20px;justify-content:center}
+.v1 .row{background:rgba(255,255,255,.96);color:__INK__;border-radius:36px;padding:30px 40px}
 .v1 .row .n{color:__ACCENT__}
 .v1 .chip{border-color:#fff;color:#fff}
 .v1 .bigstrip b{color:#fff}
 .v1 .date-row.hot .when{color:__INK__}
-.v1 .cta .kw{background:#fff;color:__INK__}
+.v1 .cta .kw{background:#f7f1e3;color:__ACCENT__}
 .v1 .cta .big .serif{color:#fff}
+/* v1 inner slides cream (solid only cover+CTA, maroon not heavy) */
+.v1.inner-cream{background:#f7f1e3;color:__INK__}
+.v1.inner-cream .category{color:__INK__}
+.v1.inner-cream h2 .serif{color:__ACCENT__}
+.v1.inner-cream .row{background:#fff;box-shadow:0 14px 30px rgba(22,19,14,.08)}
+.v1.inner-cream .chip{border-color:__ACCENT__;color:__INK__}
+.v1.inner-cream .bigstrip b{color:__ACCENT__}
+.v1.inner-cream .foot{border-top:3px solid rgba(22,19,14,.85)}
+.v1.inner-cream .warning{background:#fff;color:__ACCENT__}
 /* ---- v2: light sage split, photo band left, grid cards ---- */
 .v2{background:#f4f7f0;color:__INK__}
 .v2 .grain{position:absolute;inset:0;background-image:linear-gradient(rgba(22,19,14,.05) 2px,transparent 2px),linear-gradient(90deg,rgba(22,19,14,.05) 2px,transparent 2px);background-size:72px 72px}
 .v2 .serif,.v2 .foot .arrow{color:__ACCENT__}
-.v2 .photo{left:0;top:0;width:400px;height:1350px}
-.v2 .cta-photo{left:0;top:0;width:360px;height:1350px}
-.v2 .content{margin-left:360px;display:flex;flex-direction:column;flex:1;z-index:8}
+.v2 .photo{left:0;top:0;width:470px;height:1350px}
+.v2 .cta-photo{left:0;top:0;width:470px;height:1350px}
+.v2 .content{margin-left:430px;display:flex;flex-direction:column;flex:1;z-index:8}
 .v2 h1{font-size:96px;max-width:600px}
 .v2 .sub{max-width:580px;font-size:35px}
-.v2 .bignum b{font-size:140px;color:__ACCENT__}
+.v2 .bignum{flex-direction:column;align-items:flex-start;gap:8px}.v2 .bignum b{font-size:140px;color:__ACCENT__}
 .v2 .foot{border-top:3px solid __ACCENT__}
 .v2 .rows{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-content:space-evenly}
-.v2 .row{background:#fff;border:2px solid rgba(22,19,14,.12);border-top:14px solid __ACCENT__;border-radius:28px;padding:36px 38px;flex-direction:column;gap:16px;box-shadow:0 16px 34px rgba(22,19,14,.08)}
-.v2 .row h3{font-size:42px}.v2 .row p{font-size:30px}
-.v2 .date-rows{display:flex;flex-direction:column}
+.v2 .row-wide{grid-column:1/-1}
+.v2 .row{background:#fff;border:2px solid rgba(22,19,14,.12);border-top:14px solid __ACCENT__;border-radius:28px;padding:28px 34px;flex-direction:column;gap:16px;box-shadow:0 16px 34px rgba(22,19,14,.08)}
+.v2 .row h3{font-size:44px}.v2 .row p{font-size:34px}
+.v2 .rows.date-rows{display:flex;flex-direction:column}
 .v2 .date-row{background:#fff;border-top:14px solid __ACCENT__;width:100%}
 """
 
 
-def head(i, n, variant, category=""):
-    logo_name = "insurab-logo-white.png" if variant == 1 else "insurab-logo.png"
+def head(i, n, variant, category="", inner=False):
+    logo_name = "insurab-logo-white.png" if variant == 1 and not inner else "insurab-logo.png"
     logo = file_url(os.path.join(ASSETS, logo_name))
     return (f'<div class="head"><div class="brand"><img src="{logo}">'
             f'<span>@insurab.global</span></div>'
@@ -573,12 +593,14 @@ def cover_slide(f, content, i, n, photo, country, variant):
     deadline = clean(hook.get("date", ""))
     foot_left = (f"deadline {deadline.lower()}" if deadline
                  and deadline.upper() != "OPEN NOW" else "insurab.com")
+    warning = (f'<div class="warning">{esc(clean(hook.get("warning","")))}</div>'
+               if hook.get("warning") else "")
     plain_len = len(clean(re.sub(r"<[^>]+>", "", title)))
     h1_class = "hook-xlong" if plain_len > 46 else \
         "hook-long" if plain_len > 34 else ""
     inner = f"""{head(i, n, variant, clean(hook.get("pill", "")))}
 <h1 class="{h1_class}">{title}</h1>
-<div class="sub">{esc(sub)}</div>{bignum}
+<div class="sub">{esc(sub)}</div>{warning}{bignum}
 {foot(foot_left, i, n)}"""
     return (f'<section class="slide v{variant}"><div class="grain"></div>{img}'
             f'{_wrap(variant, inner)}</section>')
@@ -588,9 +610,11 @@ def rows_slide(s, i, n, deadline, variant):
     plain = clean(s.get("plain", "")).lower()
     accent = clean(s.get("accent", "")).lower()
     body = ""
-    for r in s.get("rows", [])[:4]:  # every row shown, incl. not-covered
+    rows_list = s.get("rows", [])[:4]
+    for idx, r in enumerate(rows_list):  # every row, incl. not-covered
         desc = clean(r.get("s", ""))
-        body += (f'<div class="row"><div class="n">{esc(clean(r.get("n", "")))}</div>'
+        wide = " row-wide" if variant == 2 and len(rows_list) == 3 and idx == 2 else ""
+        body += (f'<div class="row{wide}"><div class="n">{esc(clean(r.get("n", "")))}</div>'
                  f'<div><h3>{esc(clean(r.get("b", "")).lower())}</h3>'
                  + (f'<p>{esc(desc)}</p>' if desc else "") + '</div></div>')
     docs = ""
@@ -600,15 +624,16 @@ def rows_slide(s, i, n, deadline, variant):
         docs = (f'<div class="docs"><div class="docs-title">Documents</div>'
                 f'<div class="chips">{chips}</div></div>')
     strip = ""
-    if s.get("kind") == "funding" and s.get("big") and re.search(r"[€$£¥]", s["big"]["value"]):
+    if s.get("kind") == "funding" and len(rows_list) <= 3 and s.get("big") and re.search(r"[€$£¥]", s["big"]["value"]):
         strip = (f'<div class="bigstrip"><b>{esc(s["big"]["value"])}</b>'
                  f'<span>{esc(s["big"]["label"])}</span></div>')
-    inner = f"""{head(i, n, variant, s.get("tag", ""))}
+    inner = f"""{head(i, n, variant, s.get("tag", ""), inner=True)}
 <h2>{esc(plain)} <span class="serif">{esc(accent)}</span></h2>
 <div class="rows">{body}</div>{docs}{strip}
 {foot("deadline " + deadline.lower() if deadline else "insurab.com", i, n)}"""
-    return (f'<section class="slide v{variant}"><div class="grain"></div>'
-            f'{_wrap(variant, inner) if variant != 2 else inner}</section>')
+    cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
+    return (f'<section class="{cls}"><div class="grain"></div>'
+            f'{inner}</section>')
 
 
 def dates_slide(s, i, n, deadline, variant):
@@ -618,14 +643,19 @@ def dates_slide(s, i, n, deadline, variant):
         body += (f'<div class="row date-row {hot}"><div>'
                  f'<div class="dlabel">{esc(clean(r.get("b", "")))}</div>'
                  f'<div class="when">{esc(clean(r.get("s", "")))}</div>'
-                 f'</div></div>')
+                 + (f'<div class="dnote">{esc(clean(r["note"]))}</div>'
+                    if r.get("note") else "")
+                 + f'</div></div>')
     save = (f'<div class="saveprompt">{esc(s["save"])}</div>'
             if s.get("save") else "")
-    inner = f"""{head(i, n, variant, s.get("tag", "Deadlines"))}
+    if s.get("warning"):
+        save = f'<div class="warning">{esc(clean(s["warning"]))}</div>' + save
+    inner = f"""{head(i, n, variant, s.get("tag", "Deadlines"), inner=True)}
 <h2>key <span class="serif">dates</span></h2>
 <div class="rows date-rows">{body}</div>{save}
 {foot("deadline " + deadline.lower() if deadline else "insurab.com", i, n)}"""
-    return (f'<section class="slide v{variant}"><div class="grain"></div>'
+    cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
+    return (f'<section class="{cls}"><div class="grain"></div>'
             f'{inner}</section>')
 
 
@@ -634,7 +664,7 @@ def cta_slide(s, i, n, photo, variant):
     path = clean(s.get("path", ""))
     img = (f'<img class="photo cta-photo" src="{file_url(photo)}">'
            if photo else "")
-    kw_size = 70 if len(kw) > 9 else 84 if len(kw) > 7 else 96
+    kw_size = 76 if len(kw) > 9 else 92 if len(kw) > 7 else 104
     inner = f"""{head(i, n, variant, "want the link?")}
 <div class="big">comment<br>this word</div>
 <div class="kw" style="font-size:{kw_size}px">&ldquo;{esc(kw)}&rdquo;</div>
@@ -650,7 +680,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     variant = variant_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
     # palette rotates warm/light too, not every post navy:
     # v0 cream + country accent, v1 warm solid, v2 light sage
-    warm = ["#b34724", "#8a5a18", "#7a2e3f", "#5d6b2f"]
+    warm = ["#b34724", "#8a5a18", "#96404f", "#5d6b2f"]
     seed = int(hashlib.sha256((url or f.get("Title", "")).encode())
                .hexdigest(), 16)
     accent = (content.get("theme") or "#1c3f94") if variant == 0 else \
@@ -669,7 +699,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
                                                  accent, variant)
         except Exception as exc:
             print(f"photo treatment failed: {exc}")
-    print(f"carousel v8 variant={variant} accent={accent} highlight={hl} "
+    print(f"carousel v8.1 variant={variant} accent={accent} highlight={hl} "
           f"photo={credit['source'] if credit else 'none'}")
     slides = content["slides"]
     n = len(slides)
@@ -690,7 +720,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
               .replace("__HL__", hl).replace("__ACCENT__", accent))
     html = (f"<!doctype html><html><head><meta charset='utf-8'>"
             f"<style>{css}</style></head><body>{''.join(sections)}</body></html>")
-    html_path = os.path.join(outdir, "carousel-v8.html")
+    html_path = os.path.join(outdir, "carousel-v81.html")
     with open(html_path, "w") as fh:
         fh.write(html)
     from playwright.sync_api import sync_playwright

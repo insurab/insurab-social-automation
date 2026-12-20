@@ -178,6 +178,30 @@ def facts(page):
 def esc(s):
     return html.escape(s or "", quote=False)
 
+def today_dubai():
+    """Posting timezone is Asia/Dubai; UTC date.today() gave 5 days
+    on 21 Dec Dubai (still 20 Dec UTC) for a 25 Dec deadline."""
+    from datetime import datetime, timezone, timedelta
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo("Asia/Dubai")).date()
+    except Exception:
+        return datetime.now(timezone(timedelta(hours=4))).date()
+
+def days_left(f):
+    dl = _deadline_date(f)
+    return (dl - today_dubai()).days if dl else None
+
+def inquiry_date(f):
+    """Earlier inquiry/question deadline from dates table, if any."""
+    from datetime import date
+    for label, when in f.get("Dates", []):
+        if re.search(r"inquir|question", label, re.I):
+            m = re.search(r"(\d{1,2})\s+(" + "|".join(MONTHS) + r")\s+(20\d{2})", when, re.I)
+            if m:
+                return date(int(m.group(3)), MONTHS[m.group(2).lower()], int(m.group(1)))
+    return None
+
 MONEY_LABEL = re.compile(r"allowance|stipend|scholarship|subsidy|salary|"
                          r"grant|funding|payment", re.I)
 HAS_NUMBER = re.compile(r"[€$£¥]\s?[\d,]+|\b(?:JPY|KRW|USD|EUR|GBP|AED|QAR|"
@@ -397,13 +421,14 @@ def hook_candidates(f, country, level_word):
     no_fee = bool(re.search(r"no application fee|application fee (?:is )?waived|free to apply", blob))
     is_open = f.get("Status", "").lower().startswith("open")
     housing = bool(re.search(r"free (housing|accommodation)|housing (is )?free", blob))
-    from datetime import date
     dl = _deadline_date(f)
-    days = (dl - date.today()).days if dl else None
+    days = days_left(f)
     dl_short = dl.strftime("%d %b").lstrip("0") if dl else ""
     payoff_bits = []
     if money:
-        payoff_bits.append(money if "month" in money else money + " allowance")
+        is_range = bool(re.search(r"[\d,]{5,}\s+to\s+[\d,]{5,}|depending on your home region", blob))
+        payoff_bits.append(("up to " + money + " allowance") if is_range
+                           else money if "month" in money else money + " allowance")
     if housing:
         payoff_bits.append("free housing")
     if tuition_waived:
@@ -423,13 +448,17 @@ def hook_candidates(f, country, level_word):
         per = " a month" if "month" in money else ""
         out.append(("money-place",
                     f"[[{money_short}]]{per} for {'an' if kind[0] in 'aeiou' else 'a'} {kind} in {place}.",
-                    (payoff + ".") if payoff else "check exactly what is covered.",
+                    (f"apply by {dl_short}. check exactly what is covered."
+                     if dl_short else "check exactly what is covered."),
                     f"{days} days" if days is not None and 15 <= days <= 60 else kind,
                     "left to apply" if days is not None and 15 <= days <= 60 else "in " + place))
     if money and tuition_waived:
+        extra = "health insurance included. " if "health insurance" in payoff else ""
+        sub = (f"apply by {dl_short}. {extra}check who qualifies."
+               if dl_short else (extra + "check who qualifies.").strip())
         out.append(("money-zero",
-                    f"[[{money_short}]] a month for this {kind}. tuition: zero.",
-                    payoff + "." if payoff else "tuition waived too.",
+                    f"[[{money_short}]] a month. tuition: zero.",
+                    sub,
                     f"{days} days" if days is not None and 1 <= days <= 90 else "tuition",
                     "left" if days is not None and 1 <= days <= 90 else "waived"))
     if tuition_maybe and conditional:
@@ -493,10 +522,8 @@ def pick_hook(f, country, level_word, url=""):
 
 def big_number_for(f):
     """One huge payoff number to fill cover/funding space honestly."""
-    from datetime import date
     money = _money_fact(f)
-    dl = _deadline_date(f)
-    days = (dl - date.today()).days if dl else None
+    days = days_left(f)
     if days is not None and 0 <= days <= 14:
         return {"value": str(days), "label": "days left to apply"}
     if money:
@@ -523,7 +550,12 @@ def build_content(f):
     hook = pick_hook(f, country, level_word, URL)
     big = big_number_for(f)
     path = re.sub(r"^https?://[^/]+", "", URL or "").rstrip("/") or "/"
-    slides = [{"type": "hook",
+    inq = inquiry_date(f)
+    warning = ""
+    if inq and inq >= today_dubai():
+        warning = (f"Questions close {inq.strftime('%d %b').lstrip('0')} "
+                   f"— ask before then.")
+    slides = [{"type": "hook", "warning": esc(warning),
                "pill": esc(short(f"{programme} · {type_of(f)} {year}".strip(), 44)),
                "date": esc(deadline_display(f)),
                "date_label": "Apply by" if _deadline_date(f) else "Applications",
@@ -589,15 +621,23 @@ def build_content(f):
                ["t1", "Open"] if "open" in low else
                ["t2", "Result"] if "result" in low or "decision" in low
                else ["t3", "Note"])
-        # label = event, value = full date+time+timezone, never cut
+        # label = event, value = full date+time+timezone, never cut;
+        # "(time and time zone not stated)" becomes a small note
+        when_fmt = fmt_date(when)
+        note = ""
+        m = re.search(r"\((time[^)]*not stated[^)]*)\)", when_fmt, re.I)
+        if m:
+            note = m.group(1)
+            when_fmt = re.sub(r"\s*\([^)]*not stated[^)]*\)", "", when_fmt).strip()
         date_rows.append({"n": f"{len(date_rows)+1:02d}", "b": esc(event),
-                          "s": esc(fmt_date(when)), "tag": tag})
+                          "s": esc(when_fmt), "note": esc(note), "tag": tag})
     if not date_rows and f.get("Deadline"):
         date_rows = [{"n": "01", "b": "Application deadline",
                       "s": esc(f["Deadline"]), "tag": ["t4", "Deadline"]}]
     slides.append({"type": "dates", "kind": "dates", "tag": "Deadlines",
                    "plain": "Key", "accent": "dates", "rows": date_rows,
-                   "big": big, "save": "Save this post so the deadline "
+                   "big": big, "warning": esc(warning),
+                   "save": "Save this post so the deadline "
                    "does not pass you by."})
 
     slides.append({"type": "cta", "keyword": keyword, "path": path,
@@ -618,9 +658,13 @@ def slide_text_dump(content):
             lines.append("HOOK: " + s["hook"]["text"].replace("[[", "*").replace("]]", "*"))
             lines.append("SUB: " + s.get("sub", ""))
             lines.append(f"BIG: {s['big']['value']} {s['big']['label']}")
+            if s.get("warning"):
+                lines.append("WARNING: " + html.unescape(s["warning"]))
         for r in s.get("rows", []):
             lines.append(f"{r.get('n','')} {html.unescape(r.get('b',''))}"
                          + (f" — {html.unescape(r['s'])}" if r.get("s") else ""))
+        if s.get("warning") and s["type"] == "dates":
+            lines.append("WARNING: " + html.unescape(s["warning"]))
         if s.get("save"):
             lines.append("SAVE: " + s["save"])
         if s.get("documents"):
@@ -692,9 +736,52 @@ def qa_checklist(content, f=None):
                  and not HAS_NUMBER.search(html.unescape(r["b"] + r["s"])))
             for r in slides[1].get("rows", [])))
     hook = (slides[0].get("hook") or {}).get("text", "")
-    add("hook names opportunity type", type_of(f) in hook.lower() if f else True, hook)
+    add("hook names opportunity type",
+        (type_of(f) in hook.lower()
+         or type_of(f) in html.unescape(slides[0].get("pill", "")).lower())
+        if f else True, hook)
     add("no vague funded claim",
         "funded" not in hook.lower() or "fully" in hook.lower(), hook)
+    # v8.1 checks
+    if f:
+        dl, days = _deadline_date(f), days_left(f)
+        expect = (dl - today_dubai()).days if dl else None
+        add("days-left = deadline minus today (Asia/Dubai)",
+            days == expect and (days is None or days > 14
+                                or str(days) in dump),
+            f"days={days} expect={expect} today={today_dubai()}")
+        blob = (" ".join(f.get("Benefits", [])) + " " + dump).lower()
+        if re.search(r"[\d,]{5,}\s+to\s+[\d,]{5,}|depending on your home region", blob):
+            add("range allowance says 'up to' on cover",
+                "up to" in html.unescape(slides[0].get("sub", "")).lower(),
+                slides[0].get("sub", ""))
+        inq = inquiry_date(f)
+        if inq and inq >= today_dubai():
+            add("inquiry deadline warning on cover + dates",
+                bool(slides[0].get("warning")) and bool(slides[3].get("warning")))
+    sub = html.unescape(slides[0].get("sub", ""))
+    money_in_hook = re.findall(r"[€$£¥][\d,]+", hook)
+    add("cover subline does not repeat hook money",
+        not any(m in sub for m in money_in_hook), sub)
+    add("date notes split from main date",
+        all("not stated" not in html.unescape(r.get("s", ""))
+            for r in slides[3].get("rows", [])))
+    try:
+        css_src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                    "render_visual.py")).read()
+    except Exception:
+        css_src = ""
+    m = re.search(r"\.slide\{[^}]*padding:52px 64px (\d+)px", css_src) or \
+        re.search(r"\.slide\{[^}]*padding:[^;}]*?(\d+)px\}", css_src)
+    add("footer bottom margin >=56px, no clipping",
+        bool(m) and int(m.group(1)) >= 56 and ".foot{flex-shrink:0" in css_src.replace(" ", ""),
+        m.group(0) if m else "no slide padding found")
+    add("cards aligned (no stagger offset)",
+        "nth-child(even){margin-left" not in css_src.replace(" ", ""))
+    add("keyword pill cream with accent text",
+        ".cta .kw{" in css_src and "background:#f7f1e3" in css_src.replace(" ", ""))
+    add("CTA photo clear of headline",
+        "cta-photo" in css_src and "max-width:620px" in css_src.replace(" ", ""))
     return checks
 
 def qa_report(content, f=None):
