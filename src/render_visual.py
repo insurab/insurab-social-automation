@@ -173,7 +173,11 @@ def _photo_queries(f, country):
         # brick building / NYC skyline in production (v15)
         "usa": [], "uk": [],
     }.get(c, [])
-    qs = list(topic_q) + dest
+    person_q = [f"{country} student smiling campus",
+                "student smiling university campus",
+                "scientist smiling laboratory",
+                "student holding certificate smiling"] if country else []
+    qs = person_q + list(topic_q) + dest
     if country and not dest and not topic_q:
         qs += [f"{country} university campus building",
                f"{country} landmark architecture"]
@@ -228,6 +232,26 @@ PERSON_FACE = re.compile(
 PERSON_CONTEXT = re.compile(
     r"campus|university|laboratory|\blab\b|library|marine|ocean|"
     r"research|classroom|lecture|studying|books", re.I)
+# v16: empty scenery is never a cover. Sunset/beach/sea/sky with no
+# clear subject was the production failure (Woods Hole sunset/coast).
+EMPTY_LANDSCAPE = re.compile(
+    r"sunset|sunrise|beach|seashore|shoreline|coastline|coastal|"
+    r"\bsea\b|ocean view|seascape|sky|clouds?|horizon|landscape|"
+    r"scenery|nature|waterfront|bay view|harbor view|waves", re.I)
+OBJECT_SUBJECT = re.compile(
+    r"certificate|diploma|passport|boarding pass|microscope|"
+    r"laboratory equipment|research vessel|research ship|buoy|"
+    r"telescope|satellite dish", re.I)
+LANDMARK_SUBJECT = re.compile(
+    r"temple|pagoda|tower|castle|shrine|canal|old town|"
+    r"city hall|auditorium|gate|bridge|monument|cathedral|mosque|"
+    r"lighthouse|harbor|pier|vessel|ship", re.I)
+
+def _subject_present(tags):
+    """v16: a clear person, object or landmark subject is REQUIRED.
+    Generic building/campus/scenery alone is not a subject."""
+    return bool(_person_good(tags) or OBJECT_SUBJECT.search(tags)
+                or LANDMARK_SUBJECT.search(tags))
 
 def _matched_terms(tags, terms):
     # Pixabay tags are comma lists: "marine, laboratory" must match
@@ -252,6 +276,10 @@ def _photo_reject_reason(tags, terms=()):
     destination city/landmark/topic term is named in the tags."""
     if BAD_PHOTO.search(tags):
         return "bad-photo tag"
+    if EMPTY_LANDSCAPE.search(tags) and not _subject_present(tags):
+        return "empty landscape/sunset/beach/sea/sky, no subject"
+    if not _subject_present(tags):
+        return "no clear person/object/landmark subject"
     matched = _matched_terms(tags, terms)
     specific = [m for m in matched if m.lower() not in BROAD_PLACE_TERMS]
     if not matched:
@@ -482,7 +510,7 @@ def _commons_photos(queries, country="", terms=()):
             title = p.get("title", "")
             desc0 = clean((em.get("ImageDescription") or {}).get("value", ""))
             artist0 = clean((em.get("Artist") or {}).get("value", ""))
-            if title in seen or BAD_PHOTO.search(title) or BAD_PHOTO.search(desc0[:400]) or re.search(
+            if title in seen or BAD_PHOTO.search(title) or BAD_PHOTO.search(desc0[:400]) or not _subject_present(title) or (EMPTY_LANDSCAPE.search(title) and not _subject_present(title)) or re.search(
                     r"army|soldier|military|minister|president|politician|"
                     r"signing ceremony|official visit",
                     desc0[:300] + " " + artist0, re.I):
@@ -624,7 +652,7 @@ def fetch_real_photo(f, country, outdir, url=""):
 # OR right (rotates per article); inner edge alpha-faded into the
 # background, no card/arch/border. CTA photo is a different image on
 # the opposite side from the cover.
-PHOTO_W, PHOTO_H = 486, 1350
+PHOTO_W, PHOTO_H = 410, 608  # v16: ~38% x 45% bottom corner
 
 def _crop_cover(im, w, h, focus_y=0.38, focus_x=0.5):
     scale = max(w / im.width, h / im.height)
@@ -662,12 +690,20 @@ def _left_fade_alpha(w, h, fade_frac=0.38, peak=255, bottom_fade=0.0):
 def treat_hero(src, outdir, name, side):
     from PIL import Image, ImageEnhance
     im = Image.open(src).convert("RGB")
-    base = _crop_cover(im, PHOTO_W, PHOTO_H, focus_y=0.35,
-                       focus_x=0.62 if side == "right" else 0.38)
-    base = ImageEnhance.Color(base).enhance(0.72)
+    base = _crop_cover(im, PHOTO_W, PHOTO_H, focus_y=0.32,
+                       focus_x=0.75)
+    base = ImageEnhance.Color(base).enhance(0.85)
     base = ImageEnhance.Contrast(base).enhance(1.03)
     base = ImageEnhance.Brightness(base).enhance(1.02)
-    base.putalpha(_edge_fade_alpha(PHOTO_W, PHOTO_H, side, fade_frac=0.38))
+    # v16 corner subject: fade inner edge AND top edge into cream
+    from PIL import Image, ImageFilter
+    alpha = _edge_fade_alpha(PHOTO_W, PHOTO_H, side, fade_frac=0.20)
+    top = Image.linear_gradient("L").resize((PHOTO_W, PHOTO_H))
+    # linear_gradient is black at top -> white at bottom; scale so
+    # only the top ~28% fades in
+    top = top.point(lambda v: min(255, int(v / 0.18)))
+    from PIL import ImageChops
+    base.putalpha(ImageChops.multiply(alpha, top))
     out = os.path.join(outdir, name)
     base.save(out)
     return out
@@ -703,20 +739,20 @@ body{background:#ddd}
 .slide{width:1080px;height:1350px;position:relative;overflow:hidden;display:flex;flex-direction:column;padding:52px 64px 64px}
 .head{width:100%;display:flex;justify-content:space-between;align-items:flex-start;z-index:8}
 .handle{font-weight:800;font-size:28px;letter-spacing:.2px;text-transform:lowercase;z-index:9;padding-top:20px;background:none;text-shadow:0 2px 14px rgba(247,241,227,.55)}
-.v1 .handle{text-shadow:0 2px 14px rgba(0,0,0,.35)}
+.v1 .handle{text-shadow:none}
 .v1.inner-cream .handle{text-shadow:none}
 .head-right{display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:9}
 /* v14: transparent logo directly, NO badge/background behind it */
 .logo{height:68px;display:block;background:none;filter:drop-shadow(0 2px 10px rgba(247,241,227,.45))}
 .logo-white{filter:drop-shadow(0 1px 3px rgba(0,0,0,.75)) drop-shadow(0 0 16px rgba(0,0,0,.45))}
 .category{max-width:460px;text-align:center;font-size:20px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase;line-height:1.3;border:2px solid currentColor;border-radius:999px;padding:9px 20px;background:rgba(247,241,227,.92);color:#16130e}
-.eyebrow{margin-top:44px;z-index:8;align-self:flex-start;font-size:20px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase;max-width:560px;line-height:1.35;border:2px solid currentColor;border-radius:999px;padding:10px 22px;background:rgba(247,241,227,.94);color:#16130e}
-h1{margin-top:26px;font-size:104px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8;max-width:570px}
+.eyebrow{margin-top:44px;z-index:8;align-self:flex-start;font-size:20px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase;max-width:820px;line-height:1.35;border:2px solid currentColor;border-radius:999px;padding:10px 22px;background:rgba(247,241,227,.94);color:#16130e}
+h1{margin-top:26px;font-size:118px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8;max-width:952px}
 .serif{font-family:SerifIt,serif;font-style:italic;font-weight:700;letter-spacing:-1px}
 /* yellow appears ONLY here: the single highlighted hook word/number */
 .mark{background:linear-gradient(transparent 54%,__HL__ 54%,__HL__ 96%,transparent 96%);padding:0 10px}
-h1.hook-long{font-size:94px}h1.hook-xlong{font-size:84px;letter-spacing:-3px}
-.sub{margin-top:34px;font-size:37px;font-weight:650;line-height:1.35;max-width:520px;z-index:8}
+h1.hook-long{font-size:104px}h1.hook-xlong{font-size:92px;letter-spacing:-3px}
+.sub{margin-top:34px;font-size:40px;font-weight:650;line-height:1.35;max-width:780px;z-index:8}
 .bignum{margin-top:auto;z-index:8;display:flex;align-items:baseline;gap:26px;max-width:570px}
 .bignum.big-long b{font-size:118px;letter-spacing:-5px}
 .bignum b{font-size:190px;font-weight:900;letter-spacing:-8px;line-height:.9}
@@ -750,16 +786,17 @@ h2 .serif{color:__ACCENT__}
 .date-row .when{font-weight:800;font-size:45px;line-height:1.14;letter-spacing:-.5px;min-width:0}
 .date-row .dlabel{font-size:24px;font-weight:800;letter-spacing:2.5px;text-transform:uppercase;opacity:.72;margin-bottom:8px}
 .date-row.hot .when{color:__ACCENT__}
-.cta .big{max-width:560px;margin-top:56px;font-size:116px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8}
+.cta .big{max-width:952px;margin-top:56px;font-size:128px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8}
 .cta .kw{display:inline-block;align-self:flex-start;max-width:100%;margin-top:48px;font-size:104px;font-weight:850;padding:30px 68px;border-radius:999px;transform:rotate(-2deg);z-index:8;background:#f7f1e3;color:__ACCENT__;box-shadow:0 18px 40px rgba(22,19,14,.18)}
-.cta p{position:relative;z-index:8;margin-top:52px;font-size:38px;font-weight:650;line-height:1.4;max-width:540px}
-.cta .path{max-width:560px;margin-top:26px;z-index:8;font-size:29px;font-weight:800;letter-spacing:.5px}
-.photo{position:absolute;z-index:1;right:0;top:0;width:486px;height:1350px}
+.cta p{position:relative;z-index:8;margin-top:52px;font-size:40px;font-weight:650;line-height:1.4;max-width:620px}
+.cta .path{max-width:620px;margin-top:26px;z-index:8;font-size:29px;font-weight:800;letter-spacing:.5px}
+.photo{position:absolute;z-index:1;right:0;bottom:118px;width:410px;height:608px}
 .photo-left{left:0;right:auto}
-/* photo left -> text column right (mirror of photo-right layout) */
-.hero.side-left{padding-left:446px}
-.hero.side-left .head{margin-left:-382px;width:952px}
-.hero.side-left .foot .count{margin-left:auto}
+/* v16: cream dominant, huge heading top, subject bottom corner.
+   Decor/badge sits in the opposite bottom corner from the photo. */
+.hero.side-left .blob,.hero.side-left .cert,.hero.side-left .sticker-cover,.hero.side-left .bignum{align-self:flex-end}
+.cta.side-left .big,.cta.side-left .kw,.cta.side-left p,.cta.side-left .path{margin-left:430px}
+.cta.side-right p,.cta.side-right .path{max-width:540px}
 .hero .foot .count{background:rgba(247,241,227,.9);color:#16130e;padding:10px 22px;border-radius:999px}
 /* ---- v0: cream editorial, ruled rows ---- */
 .v0{background:__CREAM__;color:__INK__}
@@ -769,20 +806,20 @@ h2 .serif{color:__ACCENT__}
 .v0 .row{padding:38px 0;border-top:2px solid rgba(22,19,14,.28)}
 .v0 .row:last-child{border-bottom:2px solid rgba(22,19,14,.28)}
 /* ---- v1: warm solid cover/CTA, white cards ---- */
-.v1{background:__ACCENT__;color:#fff}
-.v1 .category{color:#fff}
-.v1 h2 .serif,.v1 .row .n{color:#fff}
-.v1 .mark{background:linear-gradient(transparent 54%,rgba(0,0,0,.42) 54%,rgba(0,0,0,.42) 96%,transparent 96%)}
-.v1 .bignum b{color:#fff}
-.v1 .foot{border-top:3px solid rgba(255,255,255,.75)}
+.v1{background:#f7f1e3;color:__INK__}
+.v1 .category{color:__INK__}
+.v1 h2 .serif{color:__ACCENT__}.v1 .row .n{color:__ACCENT__}
+.v1 .serif{color:__ACCENT__}
+.v1 .bignum b{color:__ACCENT__}
+.v1 .foot{border-top:3px solid rgba(22,19,14,.85)}
 .v1 .rows{gap:20px;justify-content:center}
 .v1 .row{background:rgba(255,255,255,.96);color:__INK__;border-radius:36px;padding:38px 44px;min-height:210px;align-items:center}
 .v1 .row .n{color:__ACCENT__}
 .v1 .chip{border-color:#fff;color:#fff}
 .v1 .bigstrip b{color:#fff}
 .v1 .date-row.hot .when{color:__INK__}
-.v1 .cta .kw{background:#f7f1e3;color:__ACCENT__}
-.v1 .cta .big .serif{color:#fff}
+.v1 .cta .kw{background:#f7f1e3;color:__ACCENT__;border:4px solid __ACCENT__}
+.v1 .cta .big .serif{color:__ACCENT__}
 /* v1 inner slides cream (solid only cover+CTA, maroon not heavy) */
 .v1.inner-cream{background:#f7f1e3;color:__INK__}
 .v1.inner-cream .category{color:__INK__}
@@ -821,11 +858,11 @@ h2 .serif{color:__ACCENT__}
 .dots i{width:14px;height:14px;border-radius:50%;background:currentColor;opacity:.28}
 .dots i.on{opacity:1;width:34px;border-radius:999px}
 .hero .dots{color:__ACCENT__}
-.blob{margin-top:auto;z-index:8;width:560px;min-height:500px;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;justify-content:center;padding:64px 72px;border-radius:58% 42% 55% 45%/48% 56% 44% 52%;transform:rotate(-2deg)}
+.blob{margin-top:auto;z-index:8;width:520px;min-height:460px;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;justify-content:center;padding:64px 72px;border-radius:58% 42% 55% 45%/48% 56% 44% 52%;transform:rotate(-2deg)}
 .blob .b-small{font-size:24px;font-weight:800;letter-spacing:4px;text-transform:uppercase;opacity:.85}
 .blob .b-date{font-size:132px;font-weight:900;letter-spacing:-6px;line-height:.95;text-transform:lowercase;margin-top:18px}
 .blob .b-sub{font-family:SerifIt,serif;font-style:italic;font-size:44px;margin-top:20px;line-height:1.15}
-.cert{margin-top:auto;z-index:8;width:560px;background:#fffdf4;color:#16130e;border:3px solid #c9a86a;outline:2px solid #e7d9b8;outline-offset:-16px;padding:52px 56px 44px;transform:rotate(-4deg);box-shadow:0 30px 60px rgba(22,19,14,.22);position:relative}
+.cert{margin-top:auto;z-index:8;width:520px;background:#fffdf4;color:#16130e;border:3px solid #c9a86a;outline:2px solid #e7d9b8;outline-offset:-16px;padding:52px 56px 44px;transform:rotate(-4deg);box-shadow:0 30px 60px rgba(22,19,14,.22);position:relative}
 .cert .c-small{font-size:21px;font-weight:800;letter-spacing:4px;text-transform:uppercase;color:#8a6d3b;text-align:center}
 .cert .c-name{font-family:SerifIt,serif;font-style:italic;font-size:76px;text-align:center;margin-top:26px;line-height:1.05}
 .cert .c-line{height:3px;background:#c9a86a;margin:30px 30px 24px}
@@ -848,7 +885,7 @@ def head(i, n, variant, category="", inner=False):
     # logo RIGHT corner directly, larger, NO cream badge/background.
     # Dark/maroon slides (v1 cover+CTA) use the white logo; light
     # slides (v0/v2 and v1 cream inner slides) use the navy logo.
-    dark = variant == 1 and not inner
+    dark = False  # v16 cream dominant every slide
     logo_file = "insurab-logo-white.png" if dark else "insurab-logo.png"
     logo = file_url(os.path.join(ASSETS, logo_file))
     cls = "logo logo-white" if dark else "logo"
@@ -1065,7 +1102,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
                                    "photo-cta.png", cta_side)
     except Exception as exc:
         print(f"photo treatment failed: {exc}")
-    print(f"carousel v13 decor={decor} variant={variant} accent={accent} highlight={hl} "
+    print(f"carousel v16 decor={decor} variant={variant} accent={accent} highlight={hl} "
           f"photo_side={side} cta_side={cta_side} "
           f"photos={[c['source'] for _p, c in photos]} "
           f"cover_id={f['_photo_ids'][0] if f['_photo_ids'] else None} "
@@ -1090,7 +1127,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     body_html = "".join(sections).replace("__ACCENT__", accent)
     html = (f"<!doctype html><html><head><meta charset='utf-8'>"
             f"<style>{css}</style></head><body>{body_html}</body></html>")
-    html_path = os.path.join(outdir, "carousel-v13.html")
+    html_path = os.path.join(outdir, "carousel-v16.html")
     with open(html_path, "w") as fh:
         fh.write(html)
     from playwright.sync_api import sync_playwright
