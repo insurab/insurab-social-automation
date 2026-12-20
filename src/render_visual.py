@@ -76,7 +76,7 @@ def photo_side_for(url, title=""):
 
 
 def decor_for(url, title=""):
-    """v13 decor rotation: 0 blob, 1 certificate, 2 sticker, 3 sticker.
+    """v19 decor rotation: 0 blob, 1 certificate, 2 sticker, 3 flag.
     Certificate ONLY for courses/certificates - never fellowship/
     internship/scholarship. No skyline, no arch."""
     key = ((url or title or "insurab").strip().lower() + "decor-v12")
@@ -173,10 +173,15 @@ def _photo_queries(f, country):
         # brick building / NYC skyline in production (v15)
         "usa": [], "uk": [],
     }.get(c, [])
-    person_q = [f"{country} student smiling campus",
+    # v19: student/person FIRST like Fully Scholarships; place/
+    # landmark is only a fallback, not important on the cover.
+    person_q = [f"young student smiling portrait campus {country}",
+                f"{country} student smiling campus",
                 "student smiling university campus",
                 "scientist smiling laboratory",
-                "student holding certificate smiling"] if country else []
+                "student holding certificate smiling"] if country else [
+                "young student smiling portrait campus",
+                "scientist smiling laboratory"]
     qs = person_q + list(topic_q) + dest
     if country and not dest and not topic_q:
         qs += [f"{country} university campus building",
@@ -309,12 +314,12 @@ def _photo_score(title, w, h, terms=()):
         else:
             score += 18 if " " in term else 10  # host/topic phrase wins
     if _person_good(title):
-        score += 20  # clear single person, reference style
+        score += 35  # v19 student/person beats place, reference style
     if BRIGHT_DAYLIGHT.search(title):
         score += 10  # v17 bright daylight subject wins
     if re.search(r"temple|pagoda|tower|castle|shrine|canal|old town|"
                  r"marine|ocean", t):
-        score += 8  # exact landmark / topic subject
+        score += 3  # place/landmark only fallback (v19)
     if GENERIC_SUBJECT.search(t):
         score -= 15  # generic building/skyline/city never wins
     if re.search(r"street|walking|backpack|pose", t):
@@ -926,6 +931,22 @@ h2 .serif{color:__ACCENT__}
 .rows.ruled .row{border-bottom:2px solid rgba(22,19,14,.22);padding-bottom:26px}
 .v1 .rows.ruled .row,.v2 .rows.ruled .row{border-bottom:none;box-shadow:inset 0 -3px 0 rgba(22,19,14,.14),0 14px 30px rgba(22,19,14,.08)}
 .hero .eyebrow{margin-top:40px}
+/* v19 flag + confetti cover decor */
+.eyebrow-row{display:flex;align-items:center;gap:18px;z-index:8;position:relative;margin-top:40px}
+.eyebrow-row .eyebrow{margin-top:0}
+.flag-badge{width:76px;height:76px;border-radius:50%;overflow:hidden;flex-shrink:0;border:4px solid #fff;box-shadow:0 12px 28px rgba(22,19,14,.25);transform:rotate(-6deg);background:#fff}
+.flag-badge svg,.flag-big svg{width:100%;height:100%;display:block}
+.flag-wrap{margin-top:auto;z-index:8;display:flex;align-items:center;gap:26px;align-self:flex-start}
+.flag-big{width:230px;height:230px;border-radius:50%;overflow:hidden;border:8px solid #fff;box-shadow:0 26px 52px rgba(22,19,14,.28);transform:rotate(-6deg);background:#fff;flex-shrink:0}
+.flag-name{font-size:44px;font-weight:900;letter-spacing:-1px;text-transform:lowercase;line-height:1.05}
+.flag-name span{display:block;font-family:SerifIt,serif;font-style:italic;font-weight:700;color:__ACCENT__}
+.confetti{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}
+.confetti i{position:absolute;display:block}
+.confetti .dot{border-radius:50%}
+.confetti .ring{border-radius:50%;background:transparent;border:6px solid}
+.confetti .bar{border-radius:999px;transform:rotate(24deg);height:10px!important}
+.confetti .tri{width:0!important;height:0!important;background:transparent!important;border-left:16px solid transparent;border-right:16px solid transparent;border-bottom:28px solid}
+.hero .sub{position:relative;z-index:8}
 /* v17 overrides win over variant whites */
 .slide .row.tint0{background:#fff6e6}.slide .row.tint1{background:#eef5ee}
 .slide .row.tint2{background:#eef3fb}.slide .row.tint3{background:#fbf0ee}
@@ -1025,6 +1046,103 @@ def sticker_html(big, side=None):
             f'<span>{esc(big.get("label",""))}</span></div>')
 
 
+# ---------- v19 flag + confetti cover decor (offline, no emoji) ----------
+def _stripes(*colors):
+    h = 80 / len(colors)
+    return "".join(f'<rect x="0" y="{i*h:.1f}" width="120" height="{h+1:.1f}" fill="{c}"/>'
+                   for i, c in enumerate(colors))
+def _vstripes(*colors):
+    w = 120 / len(colors)
+    return "".join(f'<rect x="{i*w:.1f}" y="0" width="{w+1:.1f}" height="80" fill="{c}"/>'
+                   for i, c in enumerate(colors))
+FLAGS = {
+ "japan": ("JP", '<rect width="120" height="80" fill="#fff"/><circle cx="60" cy="40" r="17" fill="#bc002d"/>'),
+ "usa": ("US", _stripes("#b22234","#fff","#b22234","#fff","#b22234","#fff","#b22234")
+         + '<rect width="52" height="38" fill="#3c3b6e"/>'
+         + "".join(f'<circle cx="{8+x*11}" cy="{8+y*10}" r="2.4" fill="#fff"/>' for y in range(3) for x in range(4))),
+ "united states": None, "america": None,
+ "uk": ("GB", '<rect width="120" height="80" fill="#012169"/><path d="M0 0L120 80M120 0L0 80" stroke="#fff" stroke-width="15"/><path d="M0 0L120 80M120 0L0 80" stroke="#C8102E" stroke-width="6"/><path d="M60 0V80M0 40H120" stroke="#fff" stroke-width="25"/><path d="M60 0V80M0 40H120" stroke="#C8102E" stroke-width="15"/>'),
+ "canada": ("CA", _vstripes("#d80621","#fff","#d80621") + '<path d="M60 18l5 12 10-4-6 10 9 3-11 6 2 12-9-7-9 7 2-12-11-6 9-3-6-10 10 4z" fill="#d80621"/>'),
+ "germany": ("DE", _stripes("#000","#dd0000","#ffcc00")),
+ "france": ("FR", _vstripes("#0055a4","#fff","#ef4135")),
+ "qatar": ("QA", '<rect width="120" height="80" fill="#fff"/><path d="M34 0h86v80H34l14-8-14-8 14-8-14-8 14-8-14-8 14-8-14-8 14-8z" fill="#8a1538"/>'),
+ "korea": ("KR", '<rect width="120" height="80" fill="#fff"/><path d="M60 22a18 18 0 0 1 0 36 9 9 0 0 1 0-18 9 9 0 0 0 0-18z" fill="#cd2e3a"/><path d="M60 58a18 18 0 0 1 0-36 9 9 0 0 1 0 18 9 9 0 0 0 0 18z" fill="#0047a0"/>'),
+ "south korea": None,
+ "china": ("CN", '<rect width="120" height="80" fill="#de2910"/><path d="M24 12l3 9h9l-7 6 3 9-8-6-8 6 3-9-7-6h9z" fill="#ffde00"/>'),
+ "australia": ("AU", '<rect width="120" height="80" fill="#00247d"/><circle cx="30" cy="58" r="6" fill="#fff"/><circle cx="88" cy="22" r="4" fill="#fff"/><circle cx="98" cy="42" r="4" fill="#fff"/><circle cx="84" cy="60" r="4" fill="#fff"/>'),
+ "turkey": ("TR", '<rect width="120" height="80" fill="#e30a17"/><circle cx="48" cy="40" r="20" fill="#fff"/><circle cx="54" cy="40" r="16" fill="#e30a17"/><path d="M82 30l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z" fill="#fff"/>'),
+ "malaysia": ("MY", _stripes("#cc0001","#fff","#cc0001","#fff","#cc0001","#fff","#cc0001") + '<rect width="56" height="40" fill="#010066"/><circle cx="22" cy="20" r="10" fill="#fc0"/><circle cx="26" cy="20" r="9" fill="#010066"/>'),
+ "europe": ("EU", '<rect width="120" height="80" fill="#003399"/>' + "".join(
+    f'<circle cx="{60+24*__import__("math").cos(a)}" cy="{40+24*__import__("math").sin(a)}" r="3.4" fill="#ffcc00"/>'
+    for a in [i*0.524 for i in range(12)])),
+ "uae": ("AE", _stripes("#00732f","#fff","#000") + '<rect width="34" height="80" fill="#ff0000"/>'),
+ "saudi arabia": ("SA", '<rect width="120" height="80" fill="#165d31"/><rect x="22" y="34" width="76" height="7" rx="3" fill="#fff"/><rect x="34" y="50" width="52" height="4" rx="2" fill="#fff"/>'),
+ "netherlands": ("NL", _stripes("#ae1c28","#fff","#21468b")),
+ "italy": ("IT", _vstripes("#009246","#fff","#ce2b37")),
+ "spain": ("ES", _stripes("#aa151b","#f1bf00","#f1bf00","#aa151b")),
+ "sweden": ("SE", '<rect width="120" height="80" fill="#006aa7"/><path d="M34 0v80M0 40h120" stroke="#fecc00" stroke-width="15"/>'),
+ "norway": ("NO", '<rect width="120" height="80" fill="#ba0c2f"/><path d="M34 0v80M0 40h120" stroke="#fff" stroke-width="22"/><path d="M34 0v80M0 40h120" stroke="#00205b" stroke-width="11"/>'),
+ "finland": ("FI", '<rect width="120" height="80" fill="#fff"/><path d="M34 0v80M0 40h120" stroke="#002f6c" stroke-width="15"/>'),
+ "denmark": ("DK", '<rect width="120" height="80" fill="#c8102e"/><path d="M34 0v80M0 40h120" stroke="#fff" stroke-width="13"/>'),
+ "ireland": ("IE", _vstripes("#169b62","#fff","#ff883e")),
+ "new zealand": ("NZ", '<rect width="120" height="80" fill="#00247d"/><circle cx="88" cy="24" r="4" fill="#cc142b"/><circle cx="98" cy="44" r="4" fill="#cc142b"/><circle cx="84" cy="62" r="4" fill="#cc142b"/>'),
+ "singapore": ("SG", _stripes("#ef3340","#fff") + '<circle cx="26" cy="20" r="11" fill="#fff"/><circle cx="31" cy="20" r="10" fill="#ef3340"/>'),
+ "hungary": ("HU", _stripes("#ce2939","#fff","#477050")),
+ "poland": ("PL", _stripes("#fff","#dc143c")),
+ "switzerland": ("CH", '<rect width="120" height="80" fill="#da291c"/><path d="M52 18h16v14h14v16H68v14H52V48H38V32h14z" fill="#fff"/>'),
+ "austria": ("AT", _stripes("#ed2939","#fff","#ed2939")),
+ "belgium": ("BE", _vstripes("#000","#fdda24","#ef3340")),
+}
+FLAGS["united states"] = FLAGS["usa"]; FLAGS["america"] = FLAGS["usa"]
+FLAGS["south korea"] = FLAGS["korea"]
+
+def flag_html(country, big=False):
+    """Offline SVG flag in a circle badge (no emoji, no flagcdn).
+    Unknown country -> no flag, never a wrong one."""
+    entry = FLAGS.get((country or "").strip().lower())
+    if not entry:
+        return ""
+    code, inner = entry
+    svg = (f'<svg viewBox="0 0 120 80" preserveAspectRatio="xMidYMid slice" '
+           f'role="img" aria-label="{esc(country)} flag">{inner}</svg>')
+    if big:
+        return (f'<div class="flag-wrap"><div class="flag-big">{svg}</div>'
+                f'<div class="flag-name">{esc(country.lower())}'
+                f'<span>study there.</span></div></div>')
+    return f'<span class="flag-badge" title="{esc(country)}">{svg}</span>'
+
+def confetti_html(seed=""):
+    """More decoration: confetti dots/rings/bars/triangles sprinkled
+    deterministically, accent + gold, behind text (z-index 2)."""
+    rng = int(hashlib.sha256((seed or "insurab").encode()).hexdigest(), 16)
+    shapes = []
+    kinds = ["dot", "ring", "bar", "tri", "dot", "ring"]
+    for k in range(14):
+        rng = (rng * 1103515245 + 12345) % (2 ** 31)
+        x, y = rng % 92 + 2, (rng >> 7) % 88 + 4
+        size = 14 + (rng >> 13) % 26
+        kind = kinds[k % len(kinds)]
+        color = "__ACCENT__" if k % 2 else "#ffd23f"
+        style = f"left:{x}%;top:{y}%;width:{size}px;height:{size}px;opacity:.55;"
+        if kind == "ring":
+            style += f"border-color:{color}"
+        elif kind == "tri":
+            style += f"border-bottom-color:{color}"
+        else:
+            style += f"background:{color}"
+        if kind == "bar":
+            style += f"width:{size * 2}px"
+        shapes.append(f'<i class="{kind}" style="{style}"></i>')
+    return '<div class="confetti">' + "".join(shapes) + "</div>"
+
+def eyebrow_html(hook, country=""):
+    """Programme pill + small flag circle (flag sometimes big via
+    decor=3; small flag rides the eyebrow when country is known)."""
+    pill = f'<div class="eyebrow">{esc(clean(hook.get("pill", "")))}</div>'
+    flag = flag_html(country)
+    return f'<div class="eyebrow-row">{pill}{flag}</div>' if flag else pill
+
+
 def cover_slide(f, content, i, n, photo, country, variant, side="right", decor=0):
     hook = content["slides"][0]
     title = hook_html(content, country)
@@ -1042,8 +1160,10 @@ def cover_slide(f, content, i, n, photo, country, variant, side="right", decor=0
         decor_html, bignum = blob_html(hook), ""
     elif decor == 1:
         decor_html, bignum = cert_html(hook), ""
-    elif decor in (2, 3):
+    elif decor == 2:
         decor_html, bignum = sticker_html(big, side), ""
+    elif decor == 3:  # v19 flag sometimes, big circle + country
+        decor_html, bignum = flag_html(country, big=True) or sticker_html(big, side), ""
     deadline = clean(hook.get("date", ""))
     foot_left = (f"deadline {deadline.lower()}" if deadline
                  and deadline.upper() != "OPEN NOW" else "insurab.com")
@@ -1053,12 +1173,12 @@ def cover_slide(f, content, i, n, photo, country, variant, side="right", decor=0
     h1_class = "hook-xlong" if plain_len > 46 else \
         "hook-long" if plain_len > 34 else ""
     inner = f"""{head(i, n, variant, "")}
-<div class="eyebrow">{esc(clean(hook.get("pill", "")))}</div>
+{eyebrow_html(hook, country)}
 <h1 class="{h1_class}">{title}</h1>
-<div class="sub">{esc(sub)}</div>{warning}{decor_html}{bignum}
+<div class="sub">{esc(sub)}</div>{scribble_svg()}{warning}{decor_html}{bignum}
 {foot(foot_left, i, n)}"""
     return (f'<section class="slide hero side-{side} v{variant}">'
-            f'{img}{_wrap(variant, inner)}</section>')
+            f'{confetti_html(f.get("Title",""))}{img}{_wrap(variant, inner)}</section>')
 
 
 _ROW_ICONS = [
@@ -1157,7 +1277,7 @@ def cta_slide(s, i, n, photo, variant, side="right"):
 <div class="path">insurab.com{esc(path)}</div>
 {foot("insurab.com", i, n)}"""
     return (f'<section class="slide hero cta side-{side} v{variant}">'
-            f'{img}{_wrap(variant, inner)}</section>')
+            f'{confetti_html(kw)}{img}{_wrap(variant, inner)}</section>')
 
 
 def render_visual_carousel(f, content, outdir, country="", url=""):

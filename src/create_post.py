@@ -908,6 +908,13 @@ def qa_checklist(content, f=None):
         and "walking away" in css_src and "_relevance_terms" in css_src
         and "students campus walking" not in css_src
         and "city people street" not in css_src)
+    add("v19 flag sometimes + confetti decor, student photo beats place",
+        "def flag_html" in css_src and ".flag-badge{" in css_src
+        and ".flag-big{" in css_src and "def confetti_html" in css_src
+        and ".confetti{" in css_src and "eyebrow_html(hook, country)" in css_src
+        and "score += 35" in css_src
+        and "young student smiling portrait campus" in css_src,
+        str((f or {}).get("_decor")))
     if (f or {}).get("_style") == "carousel2":
         try:
             c2_src = open(os.path.join(
@@ -937,6 +944,9 @@ def qa_checklist(content, f=None):
             and "bottom:148px;width:500px;height:680px" in c2_flat
             and (len(_ids) < 2 or _ids[0] != _ids[1]),
             str(_ids))
+        add("carousel2 v19 flag + confetti cover decor",
+            "flag_html" in c2_src and "confetti_html(" in c2_src
+            and ".flag-badge{" in c2_flat and "eyebrow_html(hook, country)" in c2_src)
         add("carousel2 handle LEFT logo RIGHT transparent",
             "head(i,n,0" in c2_flat and "foot(" in c2_src)
     return checks

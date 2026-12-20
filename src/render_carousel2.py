@@ -15,7 +15,8 @@ Handle LEFT, transparent logo RIGHT. 5 slides, same QA gate.
 import hashlib, json, os, re
 
 from render_visual import (
-    ASSETS, blob_html, cert_html, clean, decor_for, esc, fetch_real_photos,
+    ASSETS, blob_html, cert_html, clean, confetti_html, decor_for, esc,
+    eyebrow_html, fetch_real_photos, flag_html,
     file_url, foot, head, highlight_for, photo_side_for, row_icon,
     scribble_svg, sticker_html, treat_hero)
 
@@ -106,6 +107,24 @@ h2{font-size:92px;line-height:1;font-weight:900;letter-spacing:-2.5px;text-trans
 .compact .rtext p{font-size:36px}
 .compact .date-row .when{font-size:40px}
 .compact .sub{font-size:36px}
+/* v19 flag + confetti cover decor */
+.eyebrow-row{display:flex;align-items:center;gap:18px;z-index:8;position:relative;margin-top:40px}
+.eyebrow-row .eyebrow{margin-top:0}
+.flag-badge{width:76px;height:76px;border-radius:50%;overflow:hidden;flex-shrink:0;border:4px solid #fff;box-shadow:0 12px 28px rgba(22,19,14,.25);transform:rotate(-6deg);background:#fff}
+.flag-badge svg,.flag-big svg{width:100%;height:100%;display:block}
+.flag-wrap{margin-top:auto;z-index:8;display:flex;align-items:center;gap:26px;align-self:flex-start}
+.flag-big{width:230px;height:230px;border-radius:50%;overflow:hidden;border:8px solid #fff;box-shadow:0 26px 52px rgba(22,19,14,.28);transform:rotate(-6deg);background:#fff;flex-shrink:0}
+.flag-name{font-size:44px;font-weight:900;letter-spacing:-1px;text-transform:lowercase;line-height:1.05}
+.flag-name span{display:block;font-family:SerifIt,serif;font-style:italic;font-weight:700;color:__ACCENT__}
+.confetti{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}
+.confetti i{position:absolute;display:block}
+.confetti .dot{border-radius:50%}
+.confetti .ring{border-radius:50%;background:transparent;border:6px solid}
+.confetti .bar{border-radius:999px;transform:rotate(24deg);height:10px!important}
+.confetti .tri{width:0!important;height:0!important;background:transparent!important;border-left:16px solid transparent;border-right:16px solid transparent;border-bottom:28px solid}
+.hero .sub{position:relative;z-index:8}
+.eyebrow-row{margin-top:34px}.eyebrow-row .eyebrow{margin-top:0}
+.hero .eyebrow{margin-top:0}
 """
 
 
@@ -132,13 +151,16 @@ def _hook_html(content):
     return re.sub(r"\[\[(.+?)\]\]", rep, esc(text)) if "[[" in text else esc(text)
 
 
-def _decor_html(decor, hook, side):
-    """Decor in the bottom corner opposite the photo."""
+def _decor_html(decor, hook, side, country=""):
+    """Decor in the bottom corner opposite the photo.
+    v19: decor=3 is the big country flag circle sometimes."""
     align = "left" if side == "right" else "right"
     if decor == 0:
         inner = blob_html(hook)
     elif decor == 1:
         inner = cert_html(hook)
+    elif decor == 3:
+        inner = flag_html(country, big=True) or sticker_html(hook.get("big") or {}, side)
     else:
         inner = sticker_html(hook.get("big") or {}, side)
     return f'<div class="decor-row {align}">{inner}</div>' if inner else ""
@@ -151,7 +173,7 @@ def _photo_img(photo, side, cls=""):
             f'src="{file_url(photo)}">')
 
 
-def cover_slide(f, content, i, n, photo, side, decor):
+def cover_slide(f, content, i, n, photo, side, decor, country=""):
     hook = content["slides"][0]
     title = _hook_html(content)
     plain_len = len(clean(re.sub(r"<[^>]+>", "", title)))
@@ -163,12 +185,13 @@ def cover_slide(f, content, i, n, photo, side, decor):
     foot_left = (f"deadline {deadline.lower()}" if deadline
                  and deadline.upper() != "OPEN NOW" else "insurab.com")
     inner = f"""{head(i, n, 0, "")}
-<div class="eyebrow">{esc(clean(hook.get("pill", "")))}</div>
+{eyebrow_html(hook, country)}
 <h1 class="{h1_class}">{title}</h1>
-<div class="sub">{esc(clean(hook.get("sub", "")))}</div>{warning}
-{_decor_html(decor, hook, side)}
+<div class="sub">{esc(clean(hook.get("sub", "")))}</div>{scribble_svg()}{warning}
+{_decor_html(decor, hook, side, country)}
 {foot(foot_left, i, n)}"""
-    return f'<section class="slide hero side-{side}">{_photo_img(photo, side)}{inner}</section>'
+    return (f'<section class="slide hero side-{side}">'
+            f'{confetti_html(f.get("Title",""))}{_photo_img(photo, side)}{inner}</section>')
 
 
 def rows_slide(s, i, n, deadline):
@@ -222,7 +245,7 @@ def dates_slide(s, i, n, deadline):
     return f'<section class="slide">{inner}</section>'
 
 
-def cta_slide(s, i, n, photo, side, decor, hook):
+def cta_slide(s, i, n, photo, side, decor, hook, country=""):
     kw = clean(s.get("keyword", "INSURAB")).lower()
     path = clean(s.get("path", ""))
     kw_size = 64 if len(kw) > 9 else 78 if len(kw) > 7 else 92
@@ -232,10 +255,10 @@ def cta_slide(s, i, n, photo, side, decor, hook):
 <div class="kw" style="font-size:{kw_size}px">&ldquo;{esc(kw)}&rdquo;</div>
 <p>i&rsquo;ll dm you the link to the article.</p>
 <div class="path">insurab.com{esc(path)}</div>
-{_decor_html(0 if decor != 0 else 2, hook, side)}
+{_decor_html(0 if decor != 0 else 2, hook, side, country)}
 {foot("insurab.com", i, n)}"""
     return (f'<section class="slide hero cta alt side-{side}">'
-            f'{_photo_img(photo, side, "cta-photo")}{inner}</section>')
+            f'{confetti_html(kw)}{_photo_img(photo, side, "cta-photo")}{inner}</section>')
 
 
 OVERLAP_JS = """() => {
@@ -321,12 +344,12 @@ def render_carousel2(f, content, outdir, country="", url=""):
     for i, s in enumerate(slides, 1):
         if s["type"] == "hook":
             sections.append(cover_slide(f, content, i, n, cover_photo,
-                                        side, decor))
+                                        side, decor, country))
         elif s["type"] == "dates":
             sections.append(dates_slide(s, i, n, deadline))
         elif s["type"] == "cta":
             sections.append(cta_slide(s, i, n, cta_photo, cta_side,
-                                      decor, slides[0]))
+                                      decor, slides[0], country))
         else:
             sections.append(rows_slide(s, i, n, deadline))
     css = (CSS.replace("__FONTS__", file_url(os.path.join(ASSETS, "fonts")))
