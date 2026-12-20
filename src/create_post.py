@@ -278,7 +278,8 @@ GENERIC_KW = {"scholarship", "scholarships", "fellowship", "internship",
               "students", "student", "university", "global", "opportunity",
               "opportunities", "application", "applications", "open",
               "japan", "europe", "korea", "qatar", "china", "germany",
-              "france", "canada", "australia", "turkey", "malaysia"}
+              "france", "canada", "australia", "turkey", "malaysia",
+              "usa", "uk", "uae", "america", "england", "britain"}
 
 def keyword_for(f):
     """Specific programme keyword (utrip, euroculture), never a common
@@ -799,18 +800,33 @@ def qa_checklist(content, f=None):
         "fetch_real_photos" in css_src and "_photo_cta" in css_src
         and (len(_ids) < 2 or _ids[0] != _ids[1]),
         str(_ids))
-    add("v11 decor rotation (blob/cert/skyline+sticker/arch)",
+    add("v12 decor rotation (blob/cert/sticker, no skyline/arch)",
         "def decor_for" in css_src and ".blob{" in css_src
-        and ".cert{" in css_src and "skyline_svg" in css_src
-        and ".arch-photo{" in css_src
+        and ".cert{" in css_src and "skyline_svg" not in css_src
+        and ".skyline{" not in css_src and ".arch-photo{" not in css_src
         and (not f or f.get("_decor") in (None, 0, 1, 2, 3)),
         str((f or {}).get("_decor")))
-    add("v11 inner decor accents (sticker/scribble/ruled/dots)",
+    add("v12 inner decor accents (sticker/scribble/ruled/dots)",
         ".sticker{" in css_src and "scribble_svg" in css_src
         and "rows ruled" in css_src and 'class="dots"' in css_src)
-    add("v10 inner photo strip only top, cover side, faded",
-        ".inner-photo{position:absolute;z-index:1;right:0;top:96px" in css_src.replace(" ", "")
-        and ".inner-photo-left{left:0;right:auto}" in css_src.replace(" ", ""))
+    add("v12 handle LEFT corner, logo RIGHT corner bigger separate",
+        'class="handle">@insurab.global' in css_src
+        and 'class="logo-badge"' in css_src
+        and ".logo-badgeimg{height:46px" in css_src.replace(" ", "")
+        and 'class="brand"' not in css_src)
+    add("v12 no grid background, no inner photo strip",
+        "background-size:72px72px" not in css_src.replace(" ", "")
+        and ".inner-photo{" not in css_src and 'class="grain"' not in css_src)
+    add("v12 documents spacing + visual overlap QA",
+        ".docs{flex-shrink:0;margin-top:30px;padding-top:24px" in css_src.replace(" ", "")
+        and "_visual_qa" in css_src
+        and (not f or not f.get("_visual_qa")),
+        str((f or {}).get("_visual_qa")))
+    add("v12 strict photo relevance (topic/host, no backpack/street-back)",
+        "TOPIC_PHOTOS" in css_src and "backpack|back view|from behind" in css_src
+        and "walking away" in css_src and "_relevance_terms" in css_src
+        and "students campus walking" not in css_src
+        and "city people street" not in css_src)
     return checks
 
 def qa_report(content, f=None):
