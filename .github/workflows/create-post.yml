@@ -18,8 +18,6 @@ jobs:
           ARTICLE_URL: ${{ inputs.url }}
           STYLE: ${{ inputs.style }}
           JOB_ID: ${{ inputs.job_id }}
-          WP_USER: ${{ secrets.WP_USER }}
-          WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}
           WORKER_URL: ${{ secrets.WORKER_URL }}
           CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET }}
         run: python3 src/create_post.py
