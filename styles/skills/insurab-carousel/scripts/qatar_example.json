@@ -1,0 +1,23 @@
+{"name":"Qatar","theme":"#8a1538","slides":[
+{"type":"hook","flag":"qatar","pill":"Master&rsquo;s &amp; PhD &middot; 2027 intake","line1":"Study in Qatar.","line2":"Tuition waiver.","date":"28 FEB 2027","sub":"No separate scholarship form."},
+{"type":"rows","plain":"Two awards.","accent":"One application.","accent_style":"blue","rows":[
+ {"n":"01","b":"Full Graduate Scholarship","s":"Full tuition waiver + allowances","tag":["t1","Full"]},
+ {"n":"02","b":"Partial Graduate Scholarship","s":"Full or partial waiver &middot; no allowances","tag":["t3","Partial"]}]},
+{"type":"rows","plain":"Who can","accent":"apply","rows":[
+ {"n":"01","b":"Master&rsquo;s","s":"Bachelor&rsquo;s degree &middot; GPA 2.8+","tag":["t1","2.8+"]},
+ {"n":"02","b":"PhD","s":"Master&rsquo;s degree &middot; GPA 3.0+","tag":["t1","3.0+"]},
+ {"n":"03","b":"Full scholarship","s":"Full-time study required","tag":["t2","Full-time"]}]},
+{"type":"rows","pill":"Good to know","plain":"There is","accent":"no separate","tail":"scholarship form.","rows":[
+ {"n":"01","b":"Apply for graduate admission","s":"Online &middot; QR 350 fee"},
+ {"n":"02","b":"Get admitted","s":"Decisions on 2 May 2027"},
+ {"n":"03","b":"Department nominates you","s":"From admitted students"}]},
+{"type":"rows","plain":"English","accent":"proof","accent_style":"blue","rows":[
+ {"n":"01","b":"Previous degree taught in English","s":"Accepted as proof","tag":["t1","Option A"]},
+ {"n":"02","b":"Test score under 2 years old","s":"Accepted as proof","tag":["t1","Option B"]},
+ {"n":"03","b":"International applicants with a test","s":"Must submit IELTS Academic","tag":["t4","Required"]}]},
+{"type":"dates","flag":"qatar","plain":"Key","accent":"dates","rows":[
+ {"n":"01","b":"1 Dec 2026","s":"Applications open","tag":["t1","Open"]},
+ {"n":"02","b":"28 Feb 2027","s":"Apply + upload documents","tag":["t4","Deadline"]},
+ {"n":"03","b":"21 Apr 2027","s":"Originals due","tag":["t3","Mail"]},
+ {"n":"04","b":"2 May 2027","s":"Decisions announced","tag":["t2","Result"]}]},
+{"type":"cta","keyword":"QATAR"}]}
