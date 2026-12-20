@@ -781,7 +781,15 @@ def qa_checklist(content, f=None):
     add("keyword pill cream with accent text",
         ".cta .kw{" in css_src and "background:#f7f1e3" in css_src.replace(" ", ""))
     add("CTA photo clear of headline",
-        "cta-photo" in css_src and "max-width:620px" in css_src.replace(" ", ""))
+        "cta-photo" in css_src and "max-width:560px" in css_src.replace(" ", ""))
+    add("v9 photo right 45% full-height, left-edge fade, no card/arch",
+        ".photo{position:absolute;z-index:1;right:0;top:0;width:486px;height:1350px}"
+        in css_src.replace(" ", "")
+        and "_left_fade_alpha" in css_src
+        and "rotate(3deg)" not in css_src
+        and "margin-left:430px" not in css_src.replace(" ", ""))
+    add("v9 inner photo strip only top-right faded",
+        ".inner-photo{position:absolute;z-index:1;right:0;top:96px" in css_src.replace(" ", ""))
     return checks
 
 def qa_report(content, f=None):

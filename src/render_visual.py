@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Insurab carousel v8 (stronger hooks + small blended single photo): real photo, rotating design, new colours per post.
+"""Insurab carousel v9 (reference-style photo): real photo, rotating design, new colours per post.
 
 Competitor pattern (inspired, not copied): huge lowercase benefit hook with
 italic serif accent word, one badge, low text, one idea per slide.
 Every post differs: 3 layout variants chosen by article-URL hash
 (0 cream editorial / 1 solid accent / 2 white grid), palette from
 country/funder accent + complementary highlight. All variants share the
-competitor photo treatment: one faded/desaturated student/campus photo
-edge-blended into the right side of the background (no card, no band),
+reference photo treatment (@fully.scholarships pattern, inspired not
+copied): cover+CTA real photo fills the right 45% full-height, slightly
+desaturated, left edge alpha-faded into the background (no card, no
+arch, no border), subject clear; text owns the left 55% with lots of
+negative space, big-number badge bottom-left clear of the photo.
+Inner slides get only a small faded photo strip top-right.
 Inter Black tight hook type, @insurab.global top-left corner, category
 top-right, deadline bottom-left, slide count + arrow bottom-right.
 Real photo: Pixabay API first (when PIXABAY_API_KEY secret is set),
@@ -72,28 +76,33 @@ def _get_json(url):
 
 
 def _photo_queries(f, country):
-    """Destination first: city/landmark/campus of the place itself.
-    A generic graduate portrait is the last resort, not the default."""
+    """Destination + people first: a student in the destination/campus
+    or city life with people, then landmark. A generic graduate-gown
+    portrait is rejected, never the default."""
     c = country.lower()
     if c == "japan":
-        return ["Tokyo skyline", "Kyoto temple street", "University of Tokyo campus",
-                "Tokyo university campus", "Japan city skyline"]
+        return ["Tokyo student campus", "Tokyo city people street",
+                "University of Tokyo students campus",
+                "Kyoto student street people", "Tokyo skyline people"]
     if c == "europe":
-        return ["Bruges canal old town", "European old town street",
-                "European university campus building", "Vilnius old town",
-                "Europe city skyline"]
+        return ["European university students campus",
+                "students old town street europe",
+                "Bruges canal people street",
+                "Vilnius old town people",
+                "European campus student walking"]
     if c == "qatar":
-        return ["Doha skyline", "Education City Doha architecture",
-                "Qatar University campus"]
+        return ["Doha city people street", "Education City students campus",
+                "Qatar University students campus", "Doha skyline people"]
     if c in ("korea", "south korea"):
-        return ["Seoul skyline", "Seoul National University campus",
-                "Korea university campus building"]
+        return ["Seoul student campus", "Seoul city people street",
+                "Seoul National University students campus",
+                "Korea university students walking"]
     qs = []
     if country:
-        qs += [f"{country} city skyline", f"{country} landmark",
-               f"{country} university campus building",
-               f"{country} old town street"]
-    qs += ["university campus building architecture", "city skyline university"]
+        qs += [f"{country} student campus", f"{country} city people street",
+               f"{country} university students",
+               f"{country} landmark people"]
+    qs += ["university students campus walking", "students city street"]
     return qs
 
 
@@ -104,6 +113,7 @@ BAD_PHOTO = re.compile(
     r"soldier|army|navy|air force|marines|troops|"
     r"audience|inauguration|politician|delegation|meeting|lecture hall|"
     r"group photo|group portrait|group|party|celebration party|crowd|students posing|faculty|professor|board|committee|"
+    r"graduation gown|academic dress|graduate portrait|gown portrait|mortarboard|"
     r"aerial|panorama|eating|archive|roundabout|"
     r"historical|vintage|dpla|portrait of|svalbard|rifle|gun|snow|ski|polar|"
     r"wdl\d|library of congress|prophecy|painting|engraving|manuscript|etching|\.tiff?$|\b1[0-9]{3}\b|\b19\d\d\b", re.I)
@@ -114,14 +124,19 @@ GOOD_PHOTO = re.compile(
 
 def _photo_score(title, w, h):
     score = 0
+    t = title.lower()
+    if re.search(r"student|campus life|library", t):
+        score += 5
+    if re.search(r"people|street|walking|city life|young", t):
+        score += 4
+    if re.search(r"student", t) and re.search(r"campus|city|street|university", t):
+        score += 4  # student in the destination: the reference look
     if re.search(r"skyline|landmark|temple|canal|old town|architecture|"
-                 r"campus|university building|city", title, re.I):
-        score += 8
-    if re.search(r"student|campus life|library", title, re.I):
-        score += 3
-    if re.search(r"portrait|graduate|gown|smiling at camera|pose", title, re.I):
-        score -= 7  # generic person-in-gown look: avoid
-    if re.search(r"group|party|crowd|celebrat", title, re.I):
+                 r"campus|university building|city", t):
+        score += 6
+    if re.search(r"portrait|graduate|gown|smiling at camera|pose", t):
+        score -= 10  # generic person-in-gown look: avoid
+    if re.search(r"group|party|crowd|celebrat", t):
         score -= 8
     if h >= w * 0.85:
         score += 2
@@ -144,9 +159,9 @@ def _pixabay_photo(queries, country="", seed=""):
         return None
     searches = list(queries)
     if country:
-        searches += [f"{country} city", f"{country} university campus"]
-    searches += ["university campus architecture", "old town street europe",
-                 "city skyline"]
+        searches += [f"{country} student campus", f"{country} city people"]
+    searches += ["university students campus walking",
+                 "students city street people", "young student campus"]
     seen, cands = set(), []
     for idx, search in enumerate(dict.fromkeys(searches)):
         params = urllib.parse.urlencode({
@@ -364,82 +379,67 @@ def fetch_real_photo(f, country, outdir, url=""):
     return None, None
 
 
-# ---------- photo treatments per variant ----------
+# ---------- photo treatment v9 (reference style, all variants) ----------
+# Cover+CTA: photo right 45% of 1080 = 486px, full-height 1350,
+# left edge alpha-faded into background, no card/arch/border.
+PHOTO_W, PHOTO_H = 486, 1350
 
-def _crop_cover(im, w, h, focus_y=0.38):
+def _crop_cover(im, w, h, focus_y=0.38, focus_x=0.5):
     scale = max(w / im.width, h / im.height)
     im = im.resize((int(im.width * scale) + 1, int(im.height * scale) + 1))
-    x = (im.width - w) // 2
+    x = int((im.width - w) * focus_x)
     y = int((im.height - h) * focus_y)
     return im.crop((x, y, x + w, y + h))
 
 
-def _blend_alpha(w, h, peak=238):
-    """Edge-faded alpha: transparent on the left, full on the right,
-    soft fade at top and bottom so the photo melts into the background."""
+def _left_fade_alpha(w, h, fade_frac=0.38, peak=255, bottom_fade=0.0):
+    """Transparent at the left edge, fully clear after fade_frac of the
+    width, so the photo melts into the background but the subject on
+    the right stays clear. Optional bottom fade for inner strips."""
     from PIL import Image, ImageFilter
-    small_w, small_h = 160, 200
-    alpha = Image.new("L", (small_w, small_h), 0)
+    sw, sh = 200, 200
+    alpha = Image.new("L", (sw, sh), 0)
     px = alpha.load()
-    for y in range(small_h):
-        fy = min(1.0, y / 34.0) * min(1.0, (small_h - y) / 30.0)
-        for x in range(small_w):
-            fx = min(1.0, max(0.0, (x - 55) / 80.0)) ** 1.6
+    for y in range(sh):
+        fy = 1.0
+        if bottom_fade:
+            fy = min(1.0, max(0.0, (1.0 - y / sh) / bottom_fade))
+        for x in range(sw):
+            fx = min(1.0, (x / sw) / fade_frac) ** 1.5
             px[x, y] = int(peak * fx * fy)
-    return alpha.resize((w, h)).filter(ImageFilter.GaussianBlur(6))
+    return alpha.resize((w, h)).filter(ImageFilter.GaussianBlur(5))
 
 
 def treat_photo(src, outdir, accent, variant):
-    """Photo position differs per layout (not just a recolour):
-    v0 faded blend right, v1 full-colour arch card top-right,
-    v2 full-height photo band on the left. Returns (cover, cta)."""
-    from PIL import Image, ImageOps, ImageEnhance, ImageDraw
+    """One treatment every variant (palette/cards still rotate):
+    cover+CTA big clear photo right 45% full-height, slightly
+    desaturated, left edge faded; inner small faded strip top-right.
+    Returns (cover, cta, inner)."""
+    from PIL import Image, ImageEnhance
     im = Image.open(src).convert("RGB")
-    accent_rgb = tuple(int(accent[i:i + 2], 16) for i in (1, 3, 5))
-    bg = {0: tuple(int(CREAM[i:i + 2], 16) for i in (1, 3, 5)),
-          1: accent_rgb, 2: (244, 247, 240)}[variant]
 
-    def blended(w, h, peak):
-        base = _crop_cover(im, w, h, focus_y=0.32)
-        gray = ImageEnhance.Contrast(ImageOps.grayscale(base)).enhance(1.05)
-        duo = ImageOps.colorize(gray, black=accent_rgb, white=bg,
-                                mid=tuple((a + b) // 2 for a, b in
-                                          zip(accent_rgb, bg)))
-        soft = Image.blend(duo, ImageEnhance.Color(base).enhance(0.35), 0.30)
-        soft.putalpha(_blend_alpha(w, h, peak))
-        return soft
-
-    def arch(w, h):
-        base = ImageEnhance.Color(_crop_cover(im, w, h, focus_y=0.35)).enhance(1.05)
-        mask = Image.new("L", (w, h), 0)
-        d = ImageDraw.Draw(mask)
-        d.rounded_rectangle([0, 0, w, h], radius=w // 2, fill=255)
-        d.rectangle([0, h // 2, w, h], fill=255)
-        base.putalpha(mask)
+    def hero():
+        base = _crop_cover(im, PHOTO_W, PHOTO_H, focus_y=0.35)
+        base = ImageEnhance.Color(base).enhance(0.72)      # slight desat
+        base = ImageEnhance.Contrast(base).enhance(1.03)
+        base = ImageEnhance.Brightness(base).enhance(1.02)
+        base.putalpha(_left_fade_alpha(PHOTO_W, PHOTO_H, fade_frac=0.38))
         return base
 
-    def band(w, h):
-        # clear full photo, fade only at the right edge into background
-        from PIL import Image as _Im, ImageFilter as _F
-        base = ImageEnhance.Color(_crop_cover(im, w, h, focus_y=0.4)).enhance(1.05)
-        alpha = _Im.new("L", (160, 8), 0)
-        px = alpha.load()
-        for x in range(160):
-            v = 255 if x < 118 else int(255 * max(0.0, 1 - (x - 118) / 42.0))
-            for y in range(8):
-                px[x, y] = v
-        base.putalpha(alpha.resize((w, h)).filter(_F.GaussianBlur(4)))
+    def strip():
+        base = _crop_cover(im, 430, 320, focus_y=0.35)
+        base = ImageEnhance.Color(base).enhance(0.6)
+        base.putalpha(_left_fade_alpha(430, 320, fade_frac=0.45,
+                                       peak=190, bottom_fade=0.45))
         return base
 
     cover = os.path.join(outdir, "photo-cover.png")
     cta = os.path.join(outdir, "photo-cta.png")
-    if variant == 1:
-        arch(350, 460).save(cover); arch(260, 340).save(cta)
-    elif variant == 2:
-        band(470, 1350).save(cover); band(470, 1350).save(cta)
-    else:
-        blended(520, 900, 215).save(cover); blended(460, 820, 190).save(cta)
-    return cover, cta
+    inner = os.path.join(outdir, "photo-inner.png")
+    hero().save(cover)
+    hero().save(cta)
+    strip().save(inner)
+    return cover, cta, inner
 
 
 CSS = """
@@ -452,20 +452,22 @@ body{background:#ddd}
 .brand{display:flex;align-items:center;gap:7px}
 .brand img{height:21px;opacity:.85}.brand span{font-weight:700;font-size:19px;letter-spacing:.4px;text-transform:lowercase;opacity:.82}
 .category{max-width:540px;text-align:right;font-size:18px;font-weight:800;letter-spacing:3px;text-transform:uppercase;line-height:1.5;opacity:.75}
-h1{margin-top:70px;font-size:118px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8;max-width:920px}
+.eyebrow{margin-top:56px;z-index:8;font-size:19px;font-weight:800;letter-spacing:3px;text-transform:uppercase;opacity:.75;max-width:560px;line-height:1.5}
+h1{margin-top:26px;font-size:104px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8;max-width:570px}
 .serif{font-family:SerifIt,serif;font-style:italic;font-weight:700;letter-spacing:-1px}
 /* yellow appears ONLY here: the single highlighted hook word/number */
 .mark{background:linear-gradient(transparent 54%,__HL__ 54%,__HL__ 96%,transparent 96%);padding:0 10px}
-h1.hook-long{font-size:100px}h1.hook-xlong{font-size:88px;letter-spacing:-3px}
-.sub{margin-top:34px;font-size:38px;font-weight:650;line-height:1.35;max-width:700px;z-index:8}
-.bignum{margin-top:auto;z-index:8;display:flex;align-items:baseline;gap:26px}
+h1.hook-long{font-size:94px}h1.hook-xlong{font-size:84px;letter-spacing:-3px}
+.sub{margin-top:34px;font-size:37px;font-weight:650;line-height:1.35;max-width:520px;z-index:8}
+.bignum{margin-top:auto;z-index:8;display:flex;align-items:baseline;gap:26px;max-width:570px}
+.bignum.big-long b{font-size:118px;letter-spacing:-5px}
 .bignum b{font-size:190px;font-weight:900;letter-spacing:-8px;line-height:.9}
-.bignum span{font-size:32px;font-weight:750;line-height:1.25;max-width:400px;text-transform:lowercase}
+.bignum span{font-size:32px;font-weight:750;line-height:1.25;max-width:280px;text-transform:lowercase}
 .foot{flex-shrink:0;margin-top:34px;display:flex;justify-content:space-between;align-items:center;z-index:8;padding-top:24px;font-size:25px;font-weight:700;letter-spacing:2px;text-transform:uppercase}
 .foot .arrow{font-size:52px;line-height:1;letter-spacing:0}
 .foot .close-mark{font-size:30px;line-height:1}
 .foot .count{display:flex;align-items:center;gap:22px;white-space:nowrap;margin-left:auto;padding-left:40px}
-h2{flex-shrink:0;margin-top:44px;font-size:94px;line-height:.98;font-weight:900;letter-spacing:-4px;text-transform:lowercase;z-index:8}
+h2{flex-shrink:0;margin-top:44px;max-width:720px;position:relative;font-size:94px;line-height:.98;font-weight:900;letter-spacing:-4px;text-transform:lowercase;z-index:8}
 h2 .serif{color:__ACCENT__}
 .rows{margin-top:36px;z-index:8;display:flex;flex-direction:column;flex:1;min-height:0;justify-content:space-evenly}
 .row{display:flex;gap:34px;align-items:flex-start}
@@ -480,37 +482,33 @@ h2 .serif{color:__ACCENT__}
 .bigstrip b{font-size:110px;font-weight:900;letter-spacing:-5px;line-height:.9;color:__ACCENT__}
 .bigstrip span{font-size:31px;font-weight:750;text-transform:lowercase}
 .saveprompt{margin-top:20px;z-index:8;font-size:34px;font-weight:800;line-height:1.35}
-.warning{margin-top:22px;z-index:8;align-self:flex-start;font-size:32px;font-weight:800;line-height:1.3;padding:18px 28px;border-radius:22px;background:#f7f1e3;color:#7a2e3f;border:3px solid currentColor;max-width:760px}
+.warning{margin-top:22px;z-index:8;align-self:flex-start;font-size:32px;font-weight:800;line-height:1.3;padding:18px 28px;border-radius:22px;background:#f7f1e3;color:#7a2e3f;border:3px solid currentColor;max-width:520px}
 .v0 .warning,.v2 .warning{background:#fff;color:__ACCENT__}
 .date-row .dnote{margin-top:8px;font-size:26px;font-weight:650;opacity:.68}
 .date-row{align-items:baseline}
 .date-row .when{font-family:SerifIt,serif;font-style:italic;font-size:47px;line-height:1.08;min-width:0}
 .date-row .dlabel{font-size:24px;font-weight:800;letter-spacing:2.5px;text-transform:uppercase;opacity:.72;margin-bottom:8px}
 .date-row.hot .when{color:__ACCENT__}
-.cta .big{max-width:620px;margin-top:80px;font-size:124px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8}
+.cta .big{max-width:560px;margin-top:56px;font-size:116px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8}
 .cta .kw{display:inline-block;align-self:flex-start;max-width:100%;margin-top:48px;font-size:104px;font-weight:850;padding:30px 68px;border-radius:999px;transform:rotate(-2deg);z-index:8;background:#f7f1e3;color:__ACCENT__;box-shadow:0 18px 40px rgba(22,19,14,.18)}
-.cta p{position:relative;z-index:8;margin-top:52px;font-size:38px;font-weight:650;line-height:1.4;max-width:800px}
-.cta .path{max-width:640px;margin-top:26px;z-index:8;font-size:34px;font-weight:800;letter-spacing:.5px}
-.photo{position:absolute;z-index:1}
-/* ---- v0: cream editorial, blended destination photo right, ruled rows ---- */
+.cta p{position:relative;z-index:8;margin-top:52px;font-size:38px;font-weight:650;line-height:1.4;max-width:540px}
+.cta .path{max-width:560px;margin-top:26px;z-index:8;font-size:29px;font-weight:800;letter-spacing:.5px}
+.photo{position:absolute;z-index:1;right:0;top:0;width:486px;height:1350px}
+.inner-photo{position:absolute;z-index:1;right:0;top:96px;width:430px;height:320px}
+.hero .foot .count{background:rgba(247,241,227,.9);color:#16130e;padding:10px 22px;border-radius:999px}
+/* ---- v0: cream editorial, ruled rows ---- */
 .v0{background:__CREAM__;color:__INK__}
 .v0 .grain{position:absolute;inset:0;opacity:.5;background-image:radial-gradient(rgba(22,19,14,.07) 1.2px,transparent 1.3px);background-size:26px 26px}
 .v0 .serif,.v0 .foot .arrow{color:__ACCENT__}
-.v0 .photo{right:-8px;bottom:100px;width:520px;height:900px}
-.v0 .cta-photo{right:-8px;bottom:100px;width:460px;height:820px}
 .v0 .bignum b{color:__ACCENT__}
 .v0 .foot{border-top:3px solid rgba(22,19,14,.85)}
 .v0 .row{padding:38px 0;border-top:2px solid rgba(22,19,14,.28)}
 .v0 .row:last-child{border-bottom:2px solid rgba(22,19,14,.28)}
-/* ---- v1: warm solid, arch photo card, offset white cards ---- */
+/* ---- v1: warm solid cover/CTA, white cards ---- */
 .v1{background:__ACCENT__;color:#fff}
 .v1 .category{color:#fff}
 .v1 h2 .serif,.v1 .row .n{color:#fff}
 .v1 .mark{background:linear-gradient(transparent 54%,rgba(0,0,0,.42) 54%,rgba(0,0,0,.42) 96%,transparent 96%)}
-.v1 .photo{right:48px;top:210px;width:350px;height:460px;transform:rotate(3deg);filter:drop-shadow(0 30px 50px rgba(0,0,0,.35))}
-.v1 .cta-photo{right:48px;bottom:170px;top:auto;width:260px;height:340px;transform:rotate(3deg);filter:drop-shadow(0 30px 50px rgba(0,0,0,.35))}
-.v1 h1{max-width:600px;font-size:100px}
-.v1 .sub{max-width:540px}
 .v1 .bignum b{color:#fff}
 .v1 .foot{border-top:3px solid rgba(255,255,255,.75)}
 .v1 .rows{gap:20px;justify-content:center}
@@ -530,16 +528,11 @@ h2 .serif{color:__ACCENT__}
 .v1.inner-cream .bigstrip b{color:__ACCENT__}
 .v1.inner-cream .foot{border-top:3px solid rgba(22,19,14,.85)}
 .v1.inner-cream .warning{background:#fff;color:__ACCENT__}
-/* ---- v2: light sage split, photo band left, grid cards ---- */
+/* ---- v2: light sage, grid cards (photo right like all variants) ---- */
 .v2{background:#f4f7f0;color:__INK__}
 .v2 .grain{position:absolute;inset:0;background-image:linear-gradient(rgba(22,19,14,.05) 2px,transparent 2px),linear-gradient(90deg,rgba(22,19,14,.05) 2px,transparent 2px);background-size:72px 72px}
 .v2 .serif,.v2 .foot .arrow{color:__ACCENT__}
-.v2 .photo{left:0;top:0;width:470px;height:1350px}
-.v2 .cta-photo{left:0;top:0;width:470px;height:1350px}
-.v2 .content{margin-left:430px;display:flex;flex-direction:column;flex:1;z-index:8}
-.v2 h1{font-size:96px;max-width:600px}
-.v2 .sub{max-width:580px;font-size:35px}
-.v2 .bignum{flex-direction:column;align-items:flex-start;gap:8px}.v2 .bignum b{font-size:140px;color:__ACCENT__}
+.v2 .bignum b{color:__ACCENT__}
 .v2 .foot{border-top:3px solid __ACCENT__}
 .v2 .rows{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-content:space-evenly}
 .v2 .row-wide{grid-column:1/-1}
@@ -579,7 +572,7 @@ def hook_html(content, country):
 
 
 def _wrap(variant, inner):
-    return f'<div class="content">{inner}</div>' if variant == 2 else inner
+    return inner  # v9: text left 55% every variant, photo right 45%
 
 
 def cover_slide(f, content, i, n, photo, country, variant):
@@ -587,7 +580,8 @@ def cover_slide(f, content, i, n, photo, country, variant):
     title = hook_html(content, country)
     sub = clean(hook.get("sub", ""))
     big = hook.get("big") or {}
-    bignum = (f'<div class="bignum"><b>{esc(big.get("value",""))}</b>'
+    big_cls = "bignum big-long" if len(clean(big.get("value", ""))) > 3 else "bignum"
+    bignum = (f'<div class="{big_cls}"><b>{esc(big.get("value",""))}</b>'
               f'<span>{esc(big.get("label",""))}</span></div>') if big else ""
     img = f'<img class="photo" src="{file_url(photo)}">' if photo else ""
     deadline = clean(hook.get("date", ""))
@@ -598,15 +592,16 @@ def cover_slide(f, content, i, n, photo, country, variant):
     plain_len = len(clean(re.sub(r"<[^>]+>", "", title)))
     h1_class = "hook-xlong" if plain_len > 46 else \
         "hook-long" if plain_len > 34 else ""
-    inner = f"""{head(i, n, variant, clean(hook.get("pill", "")))}
+    inner = f"""{head(i, n, variant, "")}
+<div class="eyebrow">{esc(clean(hook.get("pill", "")))}</div>
 <h1 class="{h1_class}">{title}</h1>
 <div class="sub">{esc(sub)}</div>{warning}{bignum}
 {foot(foot_left, i, n)}"""
-    return (f'<section class="slide v{variant}"><div class="grain"></div>{img}'
+    return (f'<section class="slide hero v{variant}"><div class="grain"></div>{img}'
             f'{_wrap(variant, inner)}</section>')
 
 
-def rows_slide(s, i, n, deadline, variant):
+def rows_slide(s, i, n, deadline, variant, photo=None):
     plain = clean(s.get("plain", "")).lower()
     accent = clean(s.get("accent", "")).lower()
     body = ""
@@ -632,11 +627,12 @@ def rows_slide(s, i, n, deadline, variant):
 <div class="rows">{body}</div>{docs}{strip}
 {foot("deadline " + deadline.lower() if deadline else "insurab.com", i, n)}"""
     cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
-    return (f'<section class="{cls}"><div class="grain"></div>'
+    img = f'<img class="inner-photo" src="{file_url(photo)}">' if photo else ""
+    return (f'<section class="{cls}"><div class="grain"></div>{img}'
             f'{inner}</section>')
 
 
-def dates_slide(s, i, n, deadline, variant):
+def dates_slide(s, i, n, deadline, variant, photo=None):
     body = ""
     for r in s.get("rows", [])[:4]:
         hot = "hot" if r.get("tag", ["", ""])[1].lower() == "deadline" else ""
@@ -655,7 +651,8 @@ def dates_slide(s, i, n, deadline, variant):
 <div class="rows date-rows">{body}</div>{save}
 {foot("deadline " + deadline.lower() if deadline else "insurab.com", i, n)}"""
     cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
-    return (f'<section class="{cls}"><div class="grain"></div>'
+    img = f'<img class="inner-photo" src="{file_url(photo)}">' if photo else ""
+    return (f'<section class="{cls}"><div class="grain"></div>{img}'
             f'{inner}</section>')
 
 
@@ -664,14 +661,15 @@ def cta_slide(s, i, n, photo, variant):
     path = clean(s.get("path", ""))
     img = (f'<img class="photo cta-photo" src="{file_url(photo)}">'
            if photo else "")
-    kw_size = 76 if len(kw) > 9 else 92 if len(kw) > 7 else 104
-    inner = f"""{head(i, n, variant, "want the link?")}
+    kw_size = 64 if len(kw) > 9 else 78 if len(kw) > 7 else 92
+    inner = f"""{head(i, n, variant, "")}
+<div class="eyebrow">want the link?</div>
 <div class="big">comment<br>this word</div>
 <div class="kw" style="font-size:{kw_size}px">&ldquo;{esc(kw)}&rdquo;</div>
 <p>i&rsquo;ll dm you the link to the article.</p>
 <div class="path">insurab.com{esc(path)}</div>
 {foot("insurab.com", i, n)}"""
-    return (f'<section class="slide cta v{variant}"><div class="grain"></div>{img}'
+    return (f'<section class="slide hero cta v{variant}"><div class="grain"></div>{img}'
             f'{_wrap(variant, inner)}</section>')
 
 
@@ -692,14 +690,14 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     if credit:
         with open(os.path.join(outdir, "photo-credit.txt"), "w") as fh:
             fh.write(json.dumps(credit, indent=1))
-    cover_photo = cta_photo = None
+    cover_photo = cta_photo = inner_photo = None
     if photo_src:
         try:
-            cover_photo, cta_photo = treat_photo(photo_src, outdir,
-                                                 accent, variant)
+            cover_photo, cta_photo, inner_photo = treat_photo(
+                photo_src, outdir, accent, variant)
         except Exception as exc:
             print(f"photo treatment failed: {exc}")
-    print(f"carousel v8.1 variant={variant} accent={accent} highlight={hl} "
+    print(f"carousel v9 variant={variant} accent={accent} highlight={hl} "
           f"photo={credit['source'] if credit else 'none'}")
     slides = content["slides"]
     n = len(slides)
@@ -710,17 +708,17 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
             sections.append(cover_slide(f, content, i, n, cover_photo,
                                         country, variant))
         elif s["type"] == "dates":
-            sections.append(dates_slide(s, i, n, deadline, variant))
+            sections.append(dates_slide(s, i, n, deadline, variant, inner_photo))
         elif s["type"] == "cta":
             sections.append(cta_slide(s, i, n, cta_photo, variant))
         else:
-            sections.append(rows_slide(s, i, n, deadline, variant))
+            sections.append(rows_slide(s, i, n, deadline, variant, inner_photo))
     css = (CSS.replace("__FONTS__", file_url(os.path.join(ASSETS, "fonts")))
               .replace("__CREAM__", CREAM).replace("__INK__", INK)
               .replace("__HL__", hl).replace("__ACCENT__", accent))
     html = (f"<!doctype html><html><head><meta charset='utf-8'>"
             f"<style>{css}</style></head><body>{''.join(sections)}</body></html>")
-    html_path = os.path.join(outdir, "carousel-v81.html")
+    html_path = os.path.join(outdir, "carousel-v9.html")
     with open(html_path, "w") as fh:
         fh.write(html)
     from playwright.sync_api import sync_playwright
