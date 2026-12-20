@@ -126,25 +126,39 @@ def _photo_score(title, w, h):
     return score
 
 
-def _pixabay_photo(queries, country=""):
+def _pixabay_photo(queries, country="", seed=""):
     """Pixabay free API (automation allowed). Key comes only from the
     PIXABAY_API_KEY environment secret; without it this returns None and
-    the existing Openverse/Commons fallbacks run unchanged."""
+    the existing Openverse/Commons fallbacks run unchanged.
+
+    Variety fix: the single highest-scoring hit is the same graduate
+    portrait for almost every article, so we collect eligible hits
+    across many varied searches (per_page=50), keep one photo per
+    photographer, take the top 15 by score, then pick deterministically
+    by SHA256(article URL + title). Same article always gets the same
+    photo; a different article gets a different person/photo."""
     key = os.environ.get("PIXABAY_API_KEY", "").strip()
     if not key:
         return None
     searches = []
     if country:
-        searches += [f"{country} university students",
-                     f"{country} university campus"]
-    searches += ["university students graduation smiling",
-                 "student university campus",
-                 "graduate student portrait"]
-    seen, best = set(), None
+        searches += [f"{country} university student",
+                     f"{country} graduation student",
+                     f"{country} university campus student",
+                     f"{country} student library"]
+    searches += ["university student graduation",
+                 "student library university",
+                 "young researcher university",
+                 "student campus smiling",
+                 "graduate student portrait",
+                 "student studying university",
+                 "international student university",
+                 "university campus student walking"]
+    seen, cands = set(), []
     for idx, search in enumerate(dict.fromkeys(searches)):
         params = urllib.parse.urlencode({
             "key": key, "q": search[:100], "image_type": "photo",
-            "safesearch": "true", "per_page": 20, "order": "popular",
+            "safesearch": "true", "per_page": 50, "order": "popular",
             "min_width": 900})
         try:
             data = _get_json(f"https://pixabay.com/api/?{params}")
@@ -154,31 +168,44 @@ def _pixabay_photo(queries, country=""):
         for hit in data.get("hits", []):
             tags = hit.get("tags", "")
             url = hit.get("largeImageURL") or hit.get("webformatURL")
-            if not url or url in seen or BAD_PHOTO.search(tags):
+            hid = hit.get("id") or url
+            if not url or hid in seen or BAD_PHOTO.search(tags):
                 continue
-            seen.add(url)
+            seen.add(hid)
             w = hit.get("imageWidth") or hit.get("webformatWidth") or 0
             h = hit.get("imageHeight") or hit.get("webformatHeight") or 0
             if w < 900 or h < 600:
                 continue
             score = _photo_score(tags, w, h)
-            # earlier (country) searches beat later generic ones
-            score += max(0, 8 - idx * 3)
             if country and country.lower() in tags.lower():
                 score += 4
-            cand = {"url": url, "source": "Pixabay",
-                    "license": "Pixabay Content License",
-                    "creator": hit.get("user") or "",
-                    "landing": hit.get("pageURL") or "",
-                    "title": tags, "_score": score}
-            if best is None or score > best["_score"]:
-                best = cand
-        # a strong country-search hit is enough; do not burn API quota
-        if best and idx == 0 and best["_score"] >= 14:
-            break
-    if not best or best["_score"] < 5:
+            if score < 5:
+                continue
+            cands.append({"id": hid, "url": url, "source": "Pixabay",
+                          "license": "Pixabay Content License",
+                          "creator": hit.get("user") or "",
+                          "landing": hit.get("pageURL") or "",
+                          "title": tags, "_score": score})
+    if not cands:
         return None
-    print(f"pixabay photo score={best['_score']} tags={best['title']}")
+    # one photo per photographer so the pool is different people,
+    # not five shots of the same person
+    cands.sort(key=lambda c: (-c["_score"],
+                              c["id"] if isinstance(c["id"], int) else 10**12))
+    pool, creators = [], set()
+    for cand in cands:
+        creator = cand["creator"].lower()
+        if creator and creator in creators:
+            continue
+        creators.add(creator)
+        pool.append(cand)
+        if len(pool) >= 15:
+            break
+    seed_text = (seed or country or "insurab").strip().lower()
+    pick = int(hashlib.sha256(seed_text.encode()).hexdigest(), 16) % len(pool)
+    best = pool[pick]
+    print(f"pixabay pool={len(pool)} pick={pick} id={best['id']} "
+          f"score={best['_score']} tags={best['title']}")
     best.pop("_score", None)
     return best
 
@@ -315,14 +342,19 @@ def download_image(url, dest, min_w=700):
         return None
 
 
-def fetch_real_photo(f, country, outdir):
+def fetch_real_photo(f, country, outdir, url=""):
     """Returns (path, credit_dict). Falls back to article og:image."""
     queries = _photo_queries(f, country)
     credit = None
+    seed = (url or f.get("ArticleUrl", "")) + "|" + f.get("Title", "")
     for finder in (_pixabay_photo, _openverse_photo, _commons_photo):
         try:
-            credit = (finder(queries) if finder is _openverse_photo
-                      else finder(queries, country))
+            if finder is _pixabay_photo:
+                credit = finder(queries, country, seed)
+            elif finder is _openverse_photo:
+                credit = finder(queries)
+            else:
+                credit = finder(queries, country)
         except Exception as exc:
             print(f"photo search {finder.__name__} failed: {exc}")
             credit = None
@@ -598,7 +630,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     accent = content.get("theme") or "#1c3f94"
     hl = highlight_for(accent)
     variant = variant_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
-    photo_src, credit = fetch_real_photo(f, country, outdir)
+    photo_src, credit = fetch_real_photo(f, country, outdir, url)
     f["_photo"] = credit
     f["_variant"] = variant
     if credit:
