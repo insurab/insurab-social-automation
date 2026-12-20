@@ -51,6 +51,12 @@ export default {
       if (!data) return new Response("not found", { status: 404 });
       return new Response(data, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=604800" } });
     }
+    if (url.pathname === "/setup-webhook") {
+      const me = await tg(env, "getMe", {});
+      const set = await tg(env, "setWebhook", { url: url.origin + "/telegram" });
+      const info = await tg(env, "getWebhookInfo", {});
+      return Response.json({ bot: me.result?.username, set_ok: set.ok, webhook: info.result?.url, pending: info.result?.pending_update_count, last_error: info.result?.last_error_message || null });
+    }
     // GitHub Action calls back with finished preview
     if (url.pathname === "/preview-ready" && req.method === "POST") {
       if (req.headers.get("x-callback-secret") !== env.CALLBACK_SECRET)
