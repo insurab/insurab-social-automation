@@ -606,11 +606,13 @@ CSS = """
 body{background:#ddd}
 .slide{width:1080px;height:1350px;position:relative;overflow:hidden;display:flex;flex-direction:column;padding:52px 64px 64px}
 .head{width:100%;display:flex;justify-content:space-between;align-items:flex-start;z-index:8}
-.hero .handle{background:rgba(247,241,227,.94);color:#16130e;padding:12px 20px;border-radius:999px;box-shadow:0 10px 26px rgba(22,19,14,.14)}
-.handle{font-weight:800;font-size:27px;letter-spacing:.2px;text-transform:lowercase;z-index:9;padding-top:14px}
+.handle{font-weight:800;font-size:28px;letter-spacing:.2px;text-transform:lowercase;z-index:9;padding-top:20px;background:none;text-shadow:0 2px 14px rgba(247,241,227,.55)}
+.v1 .handle{text-shadow:0 2px 14px rgba(0,0,0,.35)}
+.v1.inner-cream .handle{text-shadow:none}
 .head-right{display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:9}
-.logo-badge{background:rgba(247,241,227,.94);border-radius:18px;padding:12px 20px;box-shadow:0 10px 26px rgba(22,19,14,.14);display:flex}
-.logo-badge img{height:46px;display:block}
+/* v14: transparent logo directly, NO badge/background behind it */
+.logo{height:68px;display:block;background:none;filter:drop-shadow(0 2px 10px rgba(247,241,227,.45))}
+.logo-white{filter:drop-shadow(0 1px 3px rgba(0,0,0,.75)) drop-shadow(0 0 16px rgba(0,0,0,.45))}
 .category{max-width:460px;text-align:center;font-size:20px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase;line-height:1.3;border:2px solid currentColor;border-radius:999px;padding:9px 20px;background:rgba(247,241,227,.92);color:#16130e}
 .eyebrow{margin-top:44px;z-index:8;align-self:flex-start;font-size:20px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase;max-width:560px;line-height:1.35;border:2px solid currentColor;border-radius:999px;padding:10px 22px;background:rgba(247,241,227,.94);color:#16130e}
 h1{margin-top:26px;font-size:104px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8;max-width:570px}
@@ -746,13 +748,18 @@ h2 .serif{color:__ACCENT__}
 
 
 def head(i, n, variant, category="", inner=False):
-    # v12 permanent: handle LEFT corner, logo RIGHT corner, separate
-    # and bigger/clear (cream badge so it reads over any photo).
-    logo = file_url(os.path.join(ASSETS, "insurab-logo.png"))
+    # v14 permanent: handle LEFT corner (no background), transparent
+    # logo RIGHT corner directly, larger, NO cream badge/background.
+    # Dark/maroon slides (v1 cover+CTA) use the white logo; light
+    # slides (v0/v2 and v1 cream inner slides) use the navy logo.
+    dark = variant == 1 and not inner
+    logo_file = "insurab-logo-white.png" if dark else "insurab-logo.png"
+    logo = file_url(os.path.join(ASSETS, logo_file))
+    cls = "logo logo-white" if dark else "logo"
     cat = f'<div class="category">{esc(category)}</div>' if category else ""
     return (f'<div class="head"><span class="handle">@insurab.global</span>'
-            f'<div class="head-right"><span class="logo-badge">'
-            f'<img src="{logo}" alt="Insurab"></span>{cat}</div></div>')
+            f'<div class="head-right">'
+            f'<img class="{cls}" src="{logo}" alt="Insurab">{cat}</div></div>')
 
 
 def foot(left, i=0, n=0):

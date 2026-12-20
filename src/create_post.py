@@ -843,10 +843,14 @@ def qa_checklist(content, f=None):
     add("v12 inner decor accents (sticker/scribble/ruled/dots)",
         ".sticker{" in css_src and "scribble_svg" in css_src
         and "rows ruled" in css_src and 'class="dots"' in css_src)
-    add("v12 handle LEFT corner, logo RIGHT corner bigger separate",
+    add("v14 handle LEFT no bg, transparent logo RIGHT no badge bigger",
         'class="handle">@insurab.global' in css_src
-        and 'class="logo-badge"' in css_src
-        and ".logo-badgeimg{height:46px" in css_src.replace(" ", "")
+        and 'class="logo-badge"' not in css_src
+        and ".logo-badge" not in css_src
+        and ".logo{height:68px" in css_src.replace(" ", "")
+        and "background:none" in css_src.replace(" ", "")
+        and "insurab-logo-white.png" in css_src
+        and "insurab-logo.png" in css_src
         and 'class="brand"' not in css_src)
     add("v12 no grid background, no inner photo strip",
         "background-size:72px72px" not in css_src.replace(" ", "")
