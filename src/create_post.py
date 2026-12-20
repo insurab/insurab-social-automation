@@ -4,14 +4,171 @@ Cloudflare Worker KV, send preview back to the Cloudflare Worker.
 Facts come only from the article page. Nothing is posted here.
 Carousel content follows styles/skills/insurab-carousel/SKILL.md:
 fixed render.py layout, only the content JSON changes."""
-import base64, hashlib, html, json, os, re, sys, urllib.request
+import base64, hashlib, html, json, os, re, sys, time
+import urllib.error, urllib.parse, urllib.request
 
 URL = os.environ.get("ARTICLE_URL", ""); STYLE = os.environ.get("STYLE", "carousel")
 JOB = os.environ.get("JOB_ID", "")
 
+CHROME_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+             "AppleWebKit/537.36 (KHTML, like Gecko) "
+             "Chrome/131.0.0.0 Safari/537.36")
+
+def _fetch_once(u, timeout=20, min_len=500):
+    req = urllib.request.Request(u, headers={
+        "User-Agent": CHROME_UA,
+        "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read()
+        charset = resp.headers.get_content_charset() or "utf-8"
+    text = raw.decode(charset, "ignore")
+    if len(text.strip()) < min_len:
+        raise OSError(f"short response ({len(text.strip())} chars) from {u}")
+    return text
+
+def _fetch_retry(u, attempts=4, timeout=20, min_len=500, label="article"):
+    """Retry transient network failures (e.g. 'Network is unreachable'
+    from the GitHub runner) 4x with 1s/2s/4s backoff."""
+    last = None
+    for i in range(attempts):
+        try:
+            return _fetch_once(u, timeout=timeout, min_len=min_len)
+        except Exception as exc:  # URLError/OSError/timeout/HTTP errors
+            last = exc
+            print(f"fetch {label} attempt {i + 1}/{attempts} failed: {exc}")
+            # A definitive 4xx (except 403/408/429) will not heal by
+            # retrying; go straight to the next fallback instead.
+            if (isinstance(exc, urllib.error.HTTPError)
+                    and exc.code < 500 and exc.code not in (403, 408, 429)):
+                break
+            if i < attempts - 1:
+                time.sleep(2 ** i)  # 1s, 2s, 4s
+    raise last
+
+def _looks_like_article(page):
+    low = (page or "").lower()
+    return len(page or "") > 1000 and ("<h1" in low or "og:title" in low)
+
+def _wp_post_to_html(post):
+    """Rebuild an article page facts() can parse from a WP REST post:
+    title as h1/title, excerpt as intro paragraph, content.rendered
+    (h2 sections, lists, dates table) as the body, og:image meta."""
+    title = ((post.get("title") or {}).get("rendered") or "").strip()
+    content = ((post.get("content") or {}).get("rendered") or "").strip()
+    excerpt = ((post.get("excerpt") or {}).get("rendered") or "").strip()
+    og = ""
+    yoast = post.get("yoast_head_json") or {}
+    if yoast.get("og_image"):
+        og = (yoast["og_image"][0] or {}).get("url", "")
+    if not og:
+        media = ((post.get("_embedded") or {}).get("wp:featuredmedia") or [])
+        if media:
+            og = media[0].get("source_url", "")
+    meta = (f'<meta property="og:image" content="{html.escape(og, quote=True)}">'
+            if og else "")
+    return (f"<html><head><title>{title}</title>{meta}</head><body>"
+            f"<h1>{title}</h1>{excerpt}{content}</body></html>")
+
+def _wp_rest_fetch(u):
+    """Fallback: WordPress REST by slug, then wp-json search by slug.
+    Returns article HTML or '' if REST has no matching post."""
+    parsed = urllib.parse.urlparse(u)
+    slug = urllib.parse.unquote(parsed.path.strip("/").split("/")[-1]) \
+        if parsed.path.strip("/") else ""
+    if not slug or not parsed.netloc:
+        return ""
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    errors = []
+    for post_type in ("posts", "pages"):
+        endpoint = (f"{origin}/wp-json/wp/v2/{post_type}"
+                    f"?slug={urllib.parse.quote(slug)}&_embed=1")
+        try:
+            data = json.loads(_fetch_retry(endpoint, min_len=2,
+                                           label=f"wp-json {post_type} slug"))
+        except Exception as exc:
+            errors.append(f"{post_type} slug: {exc}")
+            if isinstance(exc, urllib.error.URLError) and not isinstance(
+                    exc, urllib.error.HTTPError):
+                # Host unreachable: pages/search on the same origin
+                # will fail the same way; move to http/host fallback.
+                raise OSError("; ".join(errors))
+            continue
+        if isinstance(data, list) and data:
+            page = _wp_post_to_html(data[0])
+            if _looks_like_article(page):
+                print(f"fetch ok via wp-json {post_type}?slug={slug}")
+                return page
+    # Search fallback (custom post types, slug lookup missed): search
+    # by the slug words, prefer the result whose URL ends with the slug.
+    terms = urllib.parse.quote(slug.replace("-", " "))
+    endpoint = f"{origin}/wp-json/wp/v2/search?search={terms}&per_page=10"
+    try:
+        results = json.loads(_fetch_retry(endpoint, min_len=2,
+                                          label="wp-json search slug"))
+    except Exception as exc:
+        errors.append(f"search slug: {exc}")
+        results = []
+    if isinstance(results, list) and results:
+        pick = next((r for r in results
+                     if urllib.parse.urlparse(r.get("url", "")).path
+                     .strip("/").split("/")[-1] == slug), results[0])
+        subtype = pick.get("subtype") or "post"
+        for rest_base in (subtype + "s", subtype):
+            endpoint = (f"{origin}/wp-json/wp/v2/{rest_base}"
+                        f"/{pick.get('id')}?_embed=1")
+            try:
+                post = json.loads(_fetch_retry(endpoint, min_len=2,
+                                               label="wp-json search item"))
+            except Exception as exc:
+                errors.append(f"search item: {exc}")
+                continue
+            if isinstance(post, dict) and post.get("content"):
+                page = _wp_post_to_html(post)
+                if _looks_like_article(page):
+                    print(f"fetch ok via wp-json search slug={slug}")
+                    return page
+    if errors:
+        raise OSError("; ".join(errors))
+    return ""
+
 def fetch(u):
-    req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
-    return urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "ignore")
+    """Article HTML with resilience for runner network failures:
+    direct (4x backoff, Chrome UA) -> WP REST wp-json slug/search ->
+    http:// direct + REST -> www/non-www host toggle."""
+    errors = []
+    candidates = [u]
+    parsed = urllib.parse.urlparse(u)
+    if parsed.scheme == "https":
+        candidates.append(urllib.parse.urlunparse(parsed._replace(scheme="http")))
+    host = parsed.hostname or ""
+    if host:
+        alt_host = host[4:] if host.startswith("www.") else "www." + host
+        netloc = alt_host + (f":{parsed.port}" if parsed.port else "")
+        candidates.append(urllib.parse.urlunparse(parsed._replace(netloc=netloc)))
+    for i, candidate in enumerate(candidates):
+        # Direct page first, then its WP REST equivalent, per candidate
+        # (https, then http, then alternate host).
+        try:
+            page = _fetch_retry(candidate, label="article")
+            if not _looks_like_article(page):
+                raise OSError("response is not an article page "
+                              "(challenge/empty?)")
+            print(f"fetch ok via {candidate}")
+            return page
+        except Exception as exc:
+            errors.append(f"{candidate}: {exc}")
+        try:
+            page = _wp_rest_fetch(candidate)
+            if page:
+                return page
+            errors.append(f"{candidate} wp-json: no matching post")
+        except Exception as exc:
+            errors.append(f"{candidate} wp-json: {exc}")
+        if i == 0 and len(candidates) > 1:
+            print("direct fetch failed, trying http/host fallbacks")
+    raise OSError(f"article fetch failed for {u}: " + " | ".join(errors))
 
 def clean(fragment):
     t = re.sub(r"<script.*?</script>|<style.*?</style>", " ", fragment, flags=re.S | re.I)
