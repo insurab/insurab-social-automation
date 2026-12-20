@@ -1,0 +1,25 @@
+name: Create social post
+on:
+  workflow_dispatch:
+    inputs:
+      url: { description: Insurab article URL, required: true }
+      style: { description: "carousel|carousel2|table|poster", required: true }
+      job_id: { description: Queue job id, required: true }
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pillow playwright && playwright install --with-deps chromium
+      - name: Create design, upload to WordPress media, send preview
+        env:
+          ARTICLE_URL: ${{ inputs.url }}
+          STYLE: ${{ inputs.style }}
+          JOB_ID: ${{ inputs.job_id }}
+          WP_USER: ${{ secrets.WP_USER }}
+          WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET }}
+        run: python3 src/create_post.py
