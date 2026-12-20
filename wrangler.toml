@@ -1,0 +1,10 @@
+name = "insurab-social"
+main = "worker/index.js"
+compatibility_date = "2026-12-19"
+
+[triggers]
+crons = ["0 5,8,11,14,17 * * *"]
+
+[[kv_namespaces]]
+binding = "QUEUE"
+id = "PASTE_KV_NAMESPACE_ID"
