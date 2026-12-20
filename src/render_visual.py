@@ -169,25 +169,36 @@ def _photo_queries(f, country):
         "korea": ["Seoul National University campus", "Seoul university campus building",
                   "Seoul landmark architecture"],
         "south korea": ["Seoul National University campus", "Seoul landmark architecture"],
-        "usa": ["university campus building usa", "research laboratory campus"],
-        "uk": ["university campus building uk", "historic university architecture"],
+        # usa/uk: no generic building queries - they returned the
+        # brick building / NYC skyline in production (v15)
+        "usa": [], "uk": [],
     }.get(c, [])
     qs = list(topic_q) + dest
-    if country and not dest:
+    if country and not dest and not topic_q:
         qs += [f"{country} university campus building",
                f"{country} landmark architecture"]
     if not qs:
         qs = ["university campus building", "research laboratory campus"]
     return list(dict.fromkeys(qs))
 
+GENERIC_PHOTO_TERMS = {"university","campus","laboratory","lab","research",
+                       "landmark","architecture","building","city","town",
+                       "student","students","education","school","college"}
+# Broad country words never prove relevance on their own: a generic
+# brick building / NYC skyline tagged "america" is not Woods Hole.
+BROAD_PLACE_TERMS = {"usa","america","united states","uk","britain",
+                     "england","europe","european"}
+
 def _relevance_terms(f, country):
+    """v15: ONLY topic/host/destination terms. Generic words
+    (university/campus/building/architecture/...) are NOT relevance:
+    they let any brick building pass for Woods Hole in production."""
     _q, terms = _topic(f)
     out = list(terms)
     if country:
         out += SYNONYMS.get(country.lower(), [country.lower()])
-    out += ["university","campus","laboratory","research","landmark",
-            "architecture","building"]
-    return list(dict.fromkeys(out))
+    return list(dict.fromkeys(
+        t for t in out if t.lower() not in GENERIC_PHOTO_TERMS))
 
 BAD_PHOTO = re.compile(
     r"interior|indoors|inside|lobby|hallway|classroom|steamship|ferry|construction|crane|arra project|dockyard|productivity|data visualization|satellite image|earth observation|logo|map|diagram|site plan|floor plan|proposed|parking|blueprint|poster|LCCN|indoor stairs|stairs wall|ranking|infographic|coat of arms|flag of|seal|chart|army|military|"
@@ -206,27 +217,88 @@ BAD_PHOTO = re.compile(
 GOOD_PHOTO = re.compile(
     r"campus|university|research|laboratory|landmark|architecture|ocean|marine", re.I)
 
+GENERIC_SUBJECT = re.compile(
+    r"\b(building|architecture|skyline|skyscraper|downtown|urban|"
+    r"office building|brick|facade|cityscape|city view|city)\b", re.I)
+PERSON_SUBJECT = re.compile(
+    r"\b(student|woman|man|girl|boy|person|researcher|scientist|"
+    r"young woman|young man)\b", re.I)
+PERSON_FACE = re.compile(
+    r"smil|portrait|looking at camera|face|happy|confident", re.I)
+PERSON_CONTEXT = re.compile(
+    r"campus|university|laboratory|\blab\b|library|marine|ocean|"
+    r"research|classroom|lecture|studying|books", re.I)
+
+def _matched_terms(tags, terms):
+    # Pixabay tags are comma lists: "marine, laboratory" must match
+    # the phrase term "marine laboratory"
+    t = re.sub(r"[^a-z0-9]+", " ", tags.lower())
+    return [term for term in terms
+            if term and term.lower() not in GENERIC_PHOTO_TERMS
+            and re.search(rf"\b{re.escape(term.lower())}\b", t)]
+
+def _person_good(tags):
+    """Fully Scholarships way: one clear person facing camera, smiling,
+    in a campus/lab/destination setting - not a crowd or a back view."""
+    return bool(PERSON_SUBJECT.search(tags) and PERSON_FACE.search(tags)
+                and PERSON_CONTEXT.search(tags)
+                and not re.search(r"group|crowd|party|backpack|back view",
+                                  tags, re.I))
+
+def _photo_reject_reason(tags, terms=()):
+    """v15 Pixabay gate. Returns a reason string, or None to accept.
+    A hit must name the topic/host/destination in its tags/title.
+    Generic building/skyline/city is rejected unless a specific
+    destination city/landmark/topic term is named in the tags."""
+    if BAD_PHOTO.search(tags):
+        return "bad-photo tag"
+    matched = _matched_terms(tags, terms)
+    specific = [m for m in matched if m.lower() not in BROAD_PLACE_TERMS]
+    if not matched:
+        return "no topic/destination/host term in tags"
+    if GENERIC_SUBJECT.search(tags) and not specific \
+            and not _person_good(tags):
+        return "generic building/skyline/city, destination not named"
+    # Generic subject WITH a named destination city/landmark/topic
+    # term passes this gate but scores -15, so it only survives if a
+    # real landmark/topic subject is also in the tags.
+    return None
+
 def _photo_score(title, w, h, terms=()):
     score = 0
     t = title.lower()
-    for term in terms:
-        if term and term in t:
-            score += 18 if " " in term else 6  # host/topic phrase wins
-    if re.search(r"campus|university building|research|laboratory|lab\b", t):
-        score += 6
-    if re.search(r"landmark|temple|canal|old town|architecture|coast|ocean|marine|vessel|ship", t):
-        score += 6
-    if re.search(r"exterior|gate|tower|pagoda|auditorium|coastline|village|harbor|at sea", t):
-        score += 8  # v13 clearly-destination exterior wins
-    if re.match(r"students[, ]", t):
-        score -= 14  # generic students-in-building, not destination
-    if re.search(r"people|street|walking|backpack|portrait|pose|smiling at camera", t):
-        score -= 12  # generic people/street look: reject by score too
+    for term in _matched_terms(title, terms):
+        if term.lower() in BROAD_PLACE_TERMS:
+            score += 1  # broad country alone is almost no evidence
+        else:
+            score += 18 if " " in term else 10  # host/topic phrase wins
+    if _person_good(title):
+        score += 20  # clear single person, reference style
+    if re.search(r"temple|pagoda|tower|castle|shrine|canal|old town|"
+                 r"harbor|coastline|research vessel|marine|ocean", t):
+        score += 8  # exact landmark / topic subject
+    if GENERIC_SUBJECT.search(t):
+        score -= 15  # generic building/skyline/city never wins
+    if re.search(r"street|walking|backpack|pose", t):
+        score -= 12
     if re.search(r"group|party|crowd|celebrat", t):
         score -= 8
     if h >= w * 0.85:
         score += 2
     return score
+
+def _query_place_terms(queries):
+    """Proper-noun place/landmark terms from the searches themselves
+    (Kyoto, Tokyo Tower, Woods Hole, Cape Cod) count as specific
+    destination evidence when they appear in a hit's tags."""
+    out = []
+    for q in queries:
+        for m in re.finditer(r"\b([A-Z][a-z]+(?: [A-Z][a-z]+)+|[A-Z][a-z]{3,})\b", q):
+            term = m.group(1).lower()
+            if term not in GENERIC_PHOTO_TERMS \
+                    and term not in ("university", "campus", "european"):
+                out.append(term)
+    return list(dict.fromkeys(out))
 
 def _pixabay_photos(queries, country="", seed="", terms=()):
     """Pixabay free API (automation allowed). Key comes only from the
@@ -242,8 +314,18 @@ def _pixabay_photos(queries, country="", seed="", terms=()):
     key = os.environ.get("PIXABAY_API_KEY", "").strip()
     if not key:
         return []
-    searches = list(queries)  # strict: topic/destination queries only
+    # v15: topic/destination queries + clear-person variants. The
+    # relevance gate below decides; a person search can never smuggle
+    # in a generic photo, its tags must still name topic/destination.
+    searches = list(queries)
+    if queries:
+        searches += [f"{queries[0]} scientist smiling",
+                     f"{queries[0]} student smiling"]
+    if country:
+        searches.append(f"student smiling university campus {country}")
+    terms = list(dict.fromkeys(list(terms) + _query_place_terms(queries)))
     seen, cands = set(), []
+    rejected, reject_samples = {}, []
     for idx, search in enumerate(dict.fromkeys(searches)):
         params = urllib.parse.urlencode({
             "key": key, "q": search[:100], "image_type": "photo",
@@ -258,22 +340,35 @@ def _pixabay_photos(queries, country="", seed="", terms=()):
             tags = hit.get("tags", "")
             url = hit.get("largeImageURL") or hit.get("webformatURL")
             hid = hit.get("id") or url
-            if not url or hid in seen or BAD_PHOTO.search(tags):
+            if not url or hid in seen:
                 continue
             seen.add(hid)
             w = hit.get("imageWidth") or hit.get("webformatWidth") or 0
             h = hit.get("imageHeight") or hit.get("webformatHeight") or 0
-            if w < 900 or h < 600:
-                continue
+            reason = _photo_reject_reason(tags, terms)
             score = _photo_score(tags, w, h, terms)
-            if score < 8:  # must match topic/destination/campus terms
+            if not reason and (w < 900 or h < 600):
+                reason = "too small"
+            if not reason and score < 10:
+                reason = f"low relevance score {score}"
+            if reason:
+                rejected[reason] = rejected.get(reason, 0) + 1
+                if len(reject_samples) < 6 and "bad-photo" not in reason:
+                    reject_samples.append(f"{reason}: {tags[:90]}")
                 continue
             cands.append({"id": hid, "url": url, "source": "Pixabay",
                           "license": "Pixabay Content License",
                           "creator": hit.get("user") or "",
                           "landing": hit.get("pageURL") or "",
                           "title": tags, "_score": score})
+    if rejected:
+        print("pixabay rejected: " + ", ".join(
+            f"{r}={n}" for r, n in sorted(rejected.items())))
+        for sample in reject_samples:
+            print(f"pixabay reject sample: {sample}")
     if not cands:
+        print("pixabay: no relevant hit, falling through to "
+              "Openverse/Commons host search (never generic)")
         return []
     # one photo per photographer so the pool is different people,
     # not five shots of the same person
@@ -318,10 +413,11 @@ def _openverse_photos(queries, terms=()):
            "&fields=title,url,foreign_landing_url,license,license_version,"
            "creator,width,height")
     data = _get_json(url)
+    terms = list(dict.fromkeys(list(terms) + _query_place_terms(queries)))
     results = [r for r in data.get("results", [])
-               if not BAD_PHOTO.search(r.get("title", ""))
+               if not _photo_reject_reason(r.get("title", ""), terms)
                and _photo_score(r.get("title", ""), r.get("width") or 0,
-                                r.get("height") or 0, terms) >= 8]
+                                r.get("height") or 0, terms) >= 10]
     results.sort(key=lambda r: -_photo_score(r.get("title", ""),
                                              r.get("width") or 0,
                                              r.get("height") or 0, terms))

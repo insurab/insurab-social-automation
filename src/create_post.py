@@ -882,6 +882,12 @@ def qa_checklist(content, f=None):
         ".category{" in css_src and "border:2pxsolid" in css_src.replace(" ", ""))
     add("v13 clean destination photo (no interior/pier clutter)",
         "interior|indoors" in css_src and "steamship|ferry" in css_src)
+    add("v15 pixabay relevance (no generic building/skyline, person/landmark)",
+        "_photo_reject_reason" in css_src
+        and "generic building/skyline/city, destination not named" in css_src
+        and "_person_good" in css_src
+        and "falling through to" in css_src
+        and "pixabay rejected:" in css_src)
     add("v12 strict photo relevance (topic/host, no backpack/street-back)",
         "TOPIC_PHOTOS" in css_src and "backpack|back view|from behind" in css_src
         and "walking away" in css_src and "_relevance_terms" in css_src
