@@ -833,7 +833,11 @@ def qa_checklist(content, f=None):
     add("v17 inner cards icon/tint/stripe/watermark, no emoji",
         "def row_icon" in css_src and ".row.tint0" in css_src
         and ".row .watermark" in css_src and ".row::before" in css_src
-        and ".row .n{" in css_src.replace(" ", ""))
+        and ".row.n{" in css_src.replace(" ", ""))
+    add("v18 card text not clipped by stripe/icon",
+        "padding:30px40px30px76px" in css_src.replace(" ", "")
+        and "card-text-clipped" in css_src
+        and "card-icon-clipped" in css_src)
     add("v10 photo side rotates per article (left/right)",
         "def photo_side_for" in css_src
         and ".photo-left{left:8px;right:auto}" in css_src.replace(" ", "")

@@ -931,8 +931,16 @@ h2 .serif{color:__ACCENT__}
 .slide .row.tint2{background:#eef3fb}.slide .row.tint3{background:#fbf0ee}
 .slide .row .n{background:__ACCENT__;color:#fff}
 .slide .rows.ruled .row{border-bottom:none}
-.slide .row{padding-left:64px}
+/* v18: card text never clipped by stripe/icon. Final overrides win
+   over variant/compact padding resets (compact padding:20px 0 was
+   zeroing left padding, clipping first letters). */
+.slide .row{padding:30px 40px 30px 76px}
+.slide.compact .row{padding:20px 34px 20px 76px}
+.slide .date-rows .row,.slide.compact .date-rows .row{padding-left:76px}
+.slide .row .n{margin-left:0}
+.slide .row .rtext{margin-left:6px;min-width:0}
 .slide.v2 .row{flex-direction:column;align-items:flex-start;gap:16px}
+.slide.v2 .row .rtext{margin-left:0}
 .slide.v2 .row-wide{flex-direction:row;align-items:center}
 """
 
@@ -1252,6 +1260,18 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
               });
               if (rw.scrollHeight > rw.clientHeight + 4)
                 bad.push(`slide${i+1}:row-content-overflow`);
+              // v18: heading/body first letters clear of stripe+icon
+              rw.querySelectorAll('.rtext h3,.rtext p,.date-row .when').forEach(t => {
+                const tr = t.getBoundingClientRect();
+                if (tr.left < rr.left + 56)
+                  bad.push(`slide${i+1}:card-text-clipped`);
+              });
+              const ic = rw.querySelector('.n');
+              if (ic) {
+                const ir = ic.getBoundingClientRect();
+                if (ir.left < rr.left + 24)
+                  bad.push(`slide${i+1}:card-icon-clipped`);
+              }
             });
             const sr = sl.getBoundingClientRect();
             sl.querySelectorAll('.foot,.docs,.chips').forEach(el => {
