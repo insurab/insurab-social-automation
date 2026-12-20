@@ -80,7 +80,7 @@ def main():
     images = [base64.b64encode(open(y, "rb").read()).decode() for y in jpgs]
     req = urllib.request.Request(os.environ["WORKER_URL"].rstrip("/") + "/preview-ready",
         data=json.dumps({"job_id": JOB, "images_b64": images, "caption": caption(f)}).encode(),
-        headers={"content-type": "application/json",
+        headers={"content-type": "application/json", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
                  "x-callback-secret": os.environ["CALLBACK_SECRET"]})
     print(urllib.request.urlopen(req, timeout=30).read().decode())
 
