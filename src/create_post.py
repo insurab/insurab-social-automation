@@ -269,14 +269,29 @@ def clean_slide_line(s, max_len=110):
     if not t:
         return ""
     t = re.sub(r"\b(usually|generally),?\s*", "", t, flags=re.I)
-    t = re.sub(r"\s+", " ", t).strip()
+    # hedge phrases: drop the hedge clause, keep the complete claim
+    t = re.sub(r"\s+in most (programs|programmes|cases)\b", "", t, flags=re.I)
+    t = re.sub(r"\bmost (programs|programmes|nationalities)\b\s*",
+               "", t, flags=re.I)
+    t = re.sub(r"\s+", " ", t).strip(" ,;")
     # drop a repeated opening fragment: "Check eligibility first. First, confirm..."
     t = re.sub(r"^(.{8,60}?[.!?])\s+(first|next|then|finally)[,.]?\s+",
                r"\1 ", t, flags=re.I)
+    # duplicated adjacent word pair anywhere: "apply apply now" style
+    t = re.sub(r"\b(\w+ \w+)\s+\1\b", r"\1", t, flags=re.I)
+    t = re.sub(r"\b(first|next|then|finally)[.,]?\s+(first|next|then)\b",
+               r"\1", t, flags=re.I)
     if not validate_line(t, max_len):
         return t
     sent = complete_sentence(t, max_len)
-    return sent if sent and not validate_line(sent, max_len) else ""
+    if sent and not validate_line(sent, max_len):
+        return sent
+    # last resort: first complete clause before a separator, if clean
+    for sep in ("; ", " — ", " - ", ", "):
+        clause = t.split(sep)[0].strip().rstrip(",;:")
+        if 12 <= len(clause) <= max_len and not validate_line(clause, max_len):
+            return clause if clause.endswith((".", "!", "?")) else clause + "."
+    return ""
 
 def document_chips(f):
     """Document chips merged into the eligibility slide. Fallbacks so a
@@ -710,8 +725,7 @@ def build_content(f):
     slides.append({"type": "dates", "kind": "dates", "tag": "Deadlines",
                    "plain": "Key", "accent": "dates", "rows": date_rows,
                    "big": big, "warning": esc(warning),
-                   "save": "Save this post so the deadline "
-                   "does not pass you by."})
+                   "save": "Save this post before the deadline."})
 
     slides.append({"type": "cta", "keyword": keyword, "path": path,
                    "big": big})
@@ -719,11 +733,38 @@ def build_content(f):
     # Lines that cannot be cleaned are dropped/replaced, never shown
     # truncated; QA below still blocks anything that slips through.
     for s in slides:
-        if s.get("sub"):
+        # hook text was never sanitised (production-only QA fail):
+        # clean it, else fall back to a safe type+place hook
+        if s.get("hook"):
+            plain = s["hook"]["text"].replace("[[", "").replace("]]", "")
+            if validate_line(plain, 110):
+                cleaned = clean_slide_line(plain)
+                if cleaned:
+                    s["hook"]["text"] = cleaned
+                else:
+                    s["hook"]["text"] = (f"{type_of(f)} in {country.lower()}."
+                                         if country else f"this {type_of(f)}.")
+        if s.get("sub") is not None:
             s["sub"] = esc(clean_slide_line(html.unescape(s["sub"])) or
                            "Check the full guide before you apply.")
         if s.get("warning"):
             s["warning"] = esc(clean_slide_line(html.unescape(s["warning"])))
+        for key in ("pill", "date", "date_label", "save", "tag",
+                    "plain", "accent"):
+            if s.get(key):
+                cleaned = clean_slide_line(html.unescape(s[key]), 90)
+                if not cleaned and key == "save":
+                    cleaned = "Save this post before the deadline."
+                s[key] = esc(cleaned)
+        if s.get("big"):
+            for key in ("value", "label"):
+                v = clean_slide_line(str(s["big"].get(key, "")), 60)
+                if v:
+                    s["big"][key] = v
+        if s.get("documents"):
+            s["documents"] = [c for c in
+                              (clean_slide_line(d, 34) for d in s["documents"])
+                              if c] or document_chips(f)
         kept = []
         for r in s.get("rows", []):
             limit = 110
@@ -731,13 +772,23 @@ def build_content(f):
             desc = clean_slide_line(html.unescape(r.get("s", "")), limit)
             if not b:
                 continue
-            if s["type"] == "rows" and not desc:
+            if not desc:
                 desc = ("Not covered by this programme."
                         if b.lower().startswith("not covered")
+                        else "See the full guide for the exact date."
+                        if s["type"] == "dates"
                         else "See the full guide for the exact rule.")
             r["b"], r["s"] = esc(b), esc(desc)
+            if r.get("note"):
+                r["note"] = esc(clean_slide_line(html.unescape(r["note"]), 90))
+            if r.get("tag"):
+                r["tag"] = [r["tag"][0],
+                            clean_slide_line(str(r["tag"][1]), 30) or "Note"]
             kept.append(r)
         if s.get("rows") is not None:
+            if not kept:  # empty rows also fails this QA item
+                kept = [{"n": "01", "b": "Check the guide",
+                         "s": "See the full guide for the exact rule."}]
             s["rows"] = kept
             for i, r in enumerate(kept, 1):
                 r["n"] = f"{i:02d}"
@@ -778,20 +829,35 @@ def validate_content(content):
     if len(content["slides"]) != 5:
         issues.append(f"slide count {len(content['slides'])} != 5")
     for i, s in enumerate(content["slides"], 1):
-        texts = []
+        texts = []  # (where, line) — EVERY displayed line is validated
         if s.get("hook"):
-            texts += [s["hook"]["text"].replace("[[", "").replace("]]", ""),
-                      s.get("sub", "")]
+            texts += [("hook", s["hook"]["text"].replace("[[", "").replace("]]", "")),
+                      ("sub", html.unescape(s.get("sub", "")))]
+        for key in ("warning", "pill", "date", "save", "tag", "plain",
+                    "accent"):
+            if s.get(key):
+                texts.append((key, html.unescape(s[key])))
+        if s.get("big"):
+            texts += [("big value", str(s["big"].get("value", ""))),
+                      ("big label", str(s["big"].get("label", "")))]
+        for d in s.get("documents", []):
+            texts.append(("document chip", d))
+        if s["type"] == "cta":
+            texts += [("keyword", s.get("keyword", "")),
+                      ("path", "insurab.com" + s.get("path", ""))]
         for r in s.get("rows", []):
-            limit = 110  # full date+time+timezone must never be cut to fit
-            texts += [html.unescape(r.get("b", ""))]
+            texts.append((f"row {r.get('n')} heading",
+                          html.unescape(r.get("b", ""))))
             if r.get("s"):
-                err = validate_line(html.unescape(r["s"]), limit)
-                if err:
-                    issues.append(f"slide {i} row {r.get('n')}: {err}: {r['s']}")
-        for t in texts:
+                texts.append((f"row {r.get('n')} text",
+                              html.unescape(r["s"])))
+            if r.get("note"):
+                texts.append((f"row {r.get('n')} note",
+                              html.unescape(r["note"])))
+        for where, t in texts:
             if t and validate_line(t, 110):
-                issues.append(f"slide {i}: {validate_line(t, 110)}: {t}")
+                issues.append(f"slide {i} {where}: "
+                              f"{validate_line(t, 110)}: {t!r}")
         if s["type"] == "rows" and not s.get("rows"):
             issues.append(f"slide {i}: empty rows")
         for r in s.get("rows", []):
@@ -808,8 +874,13 @@ def qa_checklist(content, f=None):
     def add(name, ok, detail=""):
         checks.append((name, bool(ok), detail))
     add("exactly 5 slides", len(slides) == 5, str(len(slides)))
+    _issues = validate_content(content)
+    if f:  # caption + photo credit lines are validated too
+        for line in caption(f, content["keyword"]).splitlines():
+            if line.strip() and validate_line(line, 220):
+                _issues.append(f"caption: {validate_line(line, 220)}: {line!r}")
     add("no truncated/duplicated/hedged lines",
-        not validate_content(content), "; ".join(validate_content(content)))
+        not _issues, "; ".join(_issues))
     tags = [s.get("tag", "") for s in slides]
     add("per-slide tags (Benefits/Eligibility·Documents/Deadlines)",
         tags[1] == "Benefits" and "Eligibility" in tags[2]
@@ -1027,8 +1098,10 @@ def qa_report(content, f=None):
 
 def caption(f, keyword):
     deadline = short_date(f.get("Deadline", ""))
-    hook = f"🎓 {f['Title']}" + (f" — apply by {deadline.title()}." if deadline else ".")
-    sentence = complete_sentence(f.get("Intro", ""), 170) or complete_sentence(f.get("What it covers", ""), 120)
+    title = clean_slide_line(f["Title"], 140) or "Insurab opportunity"
+    hook = f"🎓 {title}" + (f" — apply by {deadline.title()}." if deadline else ".")
+    sentence = (clean_slide_line(f.get("Intro", ""), 170)
+                or clean_slide_line(f.get("What it covers", ""), 120))
     if sentence and not sentence.endswith("."):
         sentence += "."
     country = country_of(f).replace(" ", "")
@@ -1040,7 +1113,10 @@ def caption(f, keyword):
     _credits = []
     for photo in (f.get("_photo") or {}, f.get("_photo_cta") or {}):
         if photo.get("license", "").startswith("CC BY"):
-            _credits.append(f"{photo.get('creator') or 'Wikimedia Commons'} / {photo['license']}")
+            creator = clean_slide_line(
+                str(photo.get("creator") or "Wikimedia Commons"), 80) \
+                or "Wikimedia Commons"
+            _credits.append(f"{creator} / {photo['license']}")
     if _credits:
         credit = "\nPhotos: " + "; ".join(dict.fromkeys(_credits))
     return (f"{hook}\n{sentence}\n"
@@ -1084,9 +1160,11 @@ def main():
     os.makedirs("out", exist_ok=True)
     if STYLE in ("carousel", "carousel2"):
         files, _content, keyword = render_carousel(f, style=STYLE)
-        failed = [n for n, ok, _d in qa_checklist(_content, f) if not ok]
+        failed = [(n, d) for n, ok, d in qa_checklist(_content, f) if not ok]
         if failed:
-            print("QA FAILED, preview not sent:", "; ".join(failed))
+            print("QA FAILED, preview not sent:")
+            for name, detail in failed:  # exact failing line(s)
+                print(f"  FAIL {name}: {detail}")
             sys.exit(1)
     else:
         raise SystemExit(f"Renderer for style '{STYLE}' is phase 2. Facts OK: {json.dumps(f, default=str)[:300]}")
