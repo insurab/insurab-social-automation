@@ -912,10 +912,10 @@ h2 .serif{color:__ACCENT__}
 .dots i{width:14px;height:14px;border-radius:50%;background:currentColor;opacity:.28}
 .dots i.on{opacity:1;width:34px;border-radius:999px}
 .hero .dots{color:__ACCENT__}
-.blob{margin-top:auto;z-index:8;width:520px;min-height:460px;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;justify-content:center;padding:64px 72px;border-radius:58% 42% 55% 45%/48% 56% 44% 52%;transform:rotate(-2deg)}
-.blob .b-small{font-size:24px;font-weight:800;letter-spacing:4px;text-transform:uppercase;opacity:.85}
-.blob .b-date{font-size:132px;font-weight:900;letter-spacing:-6px;line-height:.95;text-transform:lowercase;margin-top:18px}
-.blob .b-sub{font-family:SerifIt,serif;font-style:italic;font-size:44px;margin-top:20px;line-height:1.15}
+.blob{margin-top:auto;z-index:8;width:520px;min-height:380px;max-height:460px;overflow:hidden;flex-shrink:1;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:52px 64px;border-radius:58% 42% 55% 45%/48% 56% 44% 52%;transform:rotate(-2deg)}
+.blob .b-small{font-size:24px;font-weight:800;letter-spacing:4px;text-transform:uppercase;opacity:.85;max-width:100%}
+.blob .b-date{font-size:104px;font-weight:900;letter-spacing:-4px;line-height:.98;text-transform:lowercase;margin-top:16px;max-width:100%;overflow-wrap:break-word}
+.blob .b-sub{font-family:SerifIt,serif;font-style:italic;font-size:38px;margin-top:16px;line-height:1.15;max-width:100%;overflow-wrap:break-word}
 .cert{margin-top:auto;z-index:8;width:520px;background:#fffdf4;color:#16130e;border:3px solid #c9a86a;outline:2px solid #e7d9b8;outline-offset:-16px;padding:52px 56px 44px;transform:rotate(-4deg);box-shadow:0 30px 60px rgba(22,19,14,.22);position:relative}
 .cert .c-small{font-size:21px;font-weight:800;letter-spacing:4px;text-transform:uppercase;color:#8a6d3b;text-align:center}
 .cert .c-name{font-family:SerifIt,serif;font-style:italic;font-size:76px;text-align:center;margin-top:26px;line-height:1.05}
@@ -1015,15 +1015,47 @@ def scribble_svg():
             'stroke-linecap="round"/></svg>')
 
 
+def foot_left_for(deadline, cover=False):
+    """Footer never repeats a non-deadline ('deadline none; all 10
+    courses are self-paced' on every slide)."""
+    d = clean(deadline)
+    if d and d.upper() not in ("OPEN NOW", "SELF-PACED", "NO DEADLINE",
+                               "NOT ANNOUNCED") \
+            and not d.lower().startswith("none"):
+        return f"deadline {d.lower()}"
+    if cover and d.upper() in ("SELF-PACED", "NO DEADLINE"):
+        return "self-paced · no deadline"
+    return "insurab.com"
+
+def _clamp_words(text, n):
+    t = clean(text)
+    return t if len(t) <= n else t[:n].rsplit(" ", 1)[0].rstrip(" ,;·-")
+
 def blob_html(hook):
+    """Blob text is clamped to fit: a long deadline sentence must
+    never overflow the blob over the subline/footer."""
     date = clean(hook.get("date", ""))
     m = re.match(r"(\d{1,2} \w{3})\s*(\d{4})?", date)
-    big = m.group(1).lower() if m else (date.lower() or "open now")
-    year = m.group(2) if m and m.group(2) else ""
-    typ = clean(hook.get("pill", "")).split("·")[-1].strip().lower()
-    return (f'<div class="blob"><div class="b-small">applications close</div>'
-            f'<div class="b-date">{esc(big)}.</div>'
-            f'<div class="b-sub">{esc((typ + " " + year).strip())}</div></div>')
+    big_obj = hook.get("big") or {}
+    if m:
+        small, big = "applications close", m.group(1).lower()
+        typ = clean(hook.get("pill", "")).split("·")[-1].strip().lower()
+        sub = _clamp_words((typ + " " + (m.group(2) or "")).strip(), 30)
+    elif date.upper() in ("SELF-PACED", "NO DEADLINE") or \
+            date.lower().startswith("none"):
+        small, big = "start anytime", "self-paced"
+        sub = _clamp_words(f"{big_obj.get('value','')} "
+                           f"{big_obj.get('label','')}".strip()
+                           or clean(hook.get("pill", "")), 30)
+    else:
+        small = "applications"
+        big = date.lower() if 0 < len(date) <= 14 else "open now"
+        sub = _clamp_words(clean(hook.get("pill", "")), 30)
+    fs = 54 if len(big) >= 10 else 68 if len(big) >= 8 else \
+        84 if len(big) >= 6 else 104
+    return (f'<div class="blob"><div class="b-small">{esc(small)}</div>'
+            f'<div class="b-date" style="font-size:{fs}px">{esc(big)}.</div>'
+            f'<div class="b-sub">{esc(sub)}</div></div>')
 
 
 def cert_html(hook):
@@ -1165,8 +1197,7 @@ def cover_slide(f, content, i, n, photo, country, variant, side="right", decor=0
     elif decor == 3:  # v19 flag sometimes, big circle + country
         decor_html, bignum = flag_html(country, big=True) or sticker_html(big, side), ""
     deadline = clean(hook.get("date", ""))
-    foot_left = (f"deadline {deadline.lower()}" if deadline
-                 and deadline.upper() != "OPEN NOW" else "insurab.com")
+    foot_left = foot_left_for(deadline, cover=True)
     warning = (f'<div class="warning">{esc(clean(hook.get("warning","")))}</div>'
                if hook.get("warning") else "")
     plain_len = len(clean(re.sub(r"<[^>]+>", "", title)))
@@ -1182,7 +1213,7 @@ def cover_slide(f, content, i, n, photo, country, variant, side="right", decor=0
 
 
 _ROW_ICONS = [
-    (r"not covered|not eligible|excluded|no\b", "M6 6l12 12M18 6L6 18"),  # x
+    (r"not covered|not eligible|excluded|no certificate", "M6 6l12 12M18 6L6 18"),  # x
     (r"travel|flight|airfare|plane|ticket", "M2 12l20-7-6 7 6 7z M8 12h8"),  # plane-ish
     (r"housing|accommodation|room|rent|dorm", "M4 11l8-7 8 7M6 10v10h12V10"),  # house
     (r"stipend|allowance|salary|money|grant|tuition|fee|funding|waiver|scholarship|award|€|\$|£|¥",
@@ -1235,7 +1266,7 @@ def rows_slide(s, i, n, deadline, variant, photo=None, side="right"):
     inner = f"""{head(i, n, variant, s.get("tag", ""), inner=True)}
 <h2>{esc(plain)} <span class="serif">{esc(accent)}</span></h2>{scribble_svg()}
 <div class="rows ruled{" has-docs" if docs else ""}">{body}</div>{docs}{strip}
-{foot("deadline " + deadline.lower() if deadline else "insurab.com", i, n)}"""
+{foot(foot_left_for(deadline), i, n)}"""
     cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
     return f'<section class="{cls}">{inner}</section>' 
 
@@ -1257,7 +1288,7 @@ def dates_slide(s, i, n, deadline, variant, photo=None, side="right"):
     inner = f"""{head(i, n, variant, s.get("tag", "Deadlines"), inner=True)}
 <h2>key <span class="serif">dates</span></h2>{scribble_svg()}
 <div class="rows date-rows ruled">{body}</div>{save}
-{foot("deadline " + deadline.lower() if deadline else "insurab.com", i, n)}"""
+{foot(foot_left_for(deadline), i, n)}"""
     cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
     return f'<section class="{cls}">{inner}</section>' 
 
@@ -1359,7 +1390,10 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
           const pairs = [['.rows','.docs'],['.docs','.foot'],
             ['.rows','.foot'],['.head','h1'],['.head','h2'],
             ['.head','.eyebrow'],['h2','.rows'],['.saveprompt','.foot'],
-            ['.warning','.foot'],['.bigstrip','.foot']];
+            ['.warning','.foot'],['.bigstrip','.foot'],
+            ['.blob','.sub'],['.blob','.foot'],['.blob','h1'],
+            ['.cert','.sub'],['.cert','.foot'],
+            ['.sticker-cover','.sub'],['.sticker-cover','.foot']];
           const bad = [];
           document.querySelectorAll('.slide').forEach((sl, i) => {
             for (const [a, b] of pairs) {
@@ -1392,6 +1426,18 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
                 if (ir.left < rr.left + 24)
                   bad.push(`slide${i+1}:card-icon-clipped`);
               }
+            });
+            sl.querySelectorAll('.blob,.cert,.sticker').forEach(el => {
+              if (el.scrollHeight > el.clientHeight + 4 ||
+                  el.scrollWidth > el.clientWidth + 4)
+                bad.push(`slide${i+1}:decor-text-overflow`);
+              const er = el.getBoundingClientRect();
+              el.querySelectorAll('.b-date,.b-sub,.b-small').forEach(t => {
+                const tr = t.getBoundingClientRect();
+                if (tr.left < er.left + 8 || tr.right > er.right - 8 ||
+                    tr.top < er.top + 8 || tr.bottom > er.bottom - 8)
+                  bad.push(`slide${i+1}:blob-text-overflow`);
+              });
             });
             const sr = sl.getBoundingClientRect();
             sl.querySelectorAll('.foot,.docs,.chips').forEach(el => {

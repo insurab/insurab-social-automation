@@ -294,9 +294,33 @@ def facts(page):
     out["Title"] = raw_title.split("|")[0].strip()
     out["TitleTail"] = raw_title.split("|", 1)[1].strip() if "|" in raw_title else ""
     out["Benefits"] = section_items(sec, "benefit", "what it covers", "funding")
-    out["Eligibility"] = section_items(sec, "eligib", "who can apply")
-    out["Documents"] = section_items(sec, "document", "requirement")
-    out["How"] = section_items(sec, "how to apply", "how to")
+    out["Eligibility"] = section_items(sec, "eligib", "who can apply",
+                                       "who can join", "who is it for")
+    # Only a real Documents heading: an "Application requirements"
+    # section mixes eligibility/mistakes and must not become chips.
+    out["Documents"] = section_items(sec, "document")
+    out["How"] = section_items(sec, "how to apply", "how to earn", "how to")
+    # Course/list articles carry the real content in a comparison
+    # table (Course | Provider | Time | Free credential?), not in
+    # Benefits/Eligibility sections.
+    course_list = []
+    for table in re.findall(r"<table[^>]*>(.*?)</table>", page, re.S | re.I):
+        rows = []
+        for row in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S | re.I):
+            cells = [clean(c) for c in
+                     re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row, re.S | re.I)]
+            if cells:
+                rows.append(cells)
+        if rows and "course" in " ".join(rows[0]).lower():
+            for cells in rows[1:]:
+                if len(cells) >= 2:
+                    course_list.append({
+                        "course": cells[0],
+                        "provider": cells[1] if len(cells) > 1 else "",
+                        "time": cells[2] if len(cells) > 2 else "",
+                        "credential": cells[3] if len(cells) > 3 else ""})
+            break
+    out["CourseList"] = course_list
     # Important-dates table: parse row by row so a header row can never
     # become data and label/value can never shift out of pairing.
     dates = []
@@ -450,27 +474,44 @@ def clean_slide_line(s, max_len=110):
             return clause if clause.endswith((".", "!", "?")) else clause + "."
     return ""
 
+DOC_WORDS = ("statement", "transcript", "cv", "resume", "letter",
+             "certificate", "passport", "gpa", "score", "form",
+             "proposal", "essay", "reference", "choices", "photo",
+             "diploma", "degree", "id", "proof", "report", "plan")
+
+def _is_real_doc_chip(chip):
+    """A chip must read as a document noun phrase, never a warning or
+    mistake sentence scraped from How-to text ('Skipping peer
+    reviews', 'Starting a paid trial by mistake')."""
+    t = re.sub(r"\s+", " ", str(chip or "")).strip().rstrip(".")
+    low = t.lower()
+    if not (2 <= len(t) <= 34) or validate_line(t, 34):
+        return False
+    if len(t.split()) > 4 or re.search(r"[.!?]", t):
+        return False
+    if re.match(r"(show|starting|skipping|calling|check|pick|sign|pass|"
+                r"choose|use|add|fix|avoid|make|read|apply|submit|upload)\b", low):
+        return False
+    if re.search(r"\b(mistake|finally|first|next|then|your work|by mistake)\b", low):
+        return False
+    if re.search(r"\b\w+ing\b", low) and not re.search(
+            r"\b(motivation|covering|supporting)\b", low):
+        return False  # gerund phrase = action/mistake, not a document
+    return any(re.search(rf"\b{w}\b", low) for w in DOC_WORDS) \
+        or t.isupper() or len(t.split()) <= 2
+
 def document_chips(f):
-    """Document chips merged into the eligibility slide. Fallbacks so a
-    variant article layout (long labels, documents under How/Requirements
-    headings) never leaves the slide without chips."""
+    """Document chips from the article's real Documents section only.
+    No fallback scan of How/Eligibility/Benefits: that turned course
+    mistake warnings into fake document chips. No real documents =
+    no chips; the slide omits the Documents section entirely."""
     chips = []
-    def add(raw):
-        chip = re.split(r"[:;,—-]\s", str(raw), maxsplit=1)[0].strip().rstrip(".")
-        chip = re.sub(r"\s+", " ", chip)
-        if 2 <= len(chip) <= 34 and chip.lower() not in [c.lower() for c in chips] \
-                and not validate_line(chip, 34):
-            chips.append(chip)
     for d in f.get("Documents", []):
-        add(d)
-    if len(chips) < 3:  # scan other fact lists for document-like items
-        doc_words = ("statement", "transcript", "cv", "resume", "letter",
-                     "certificate", "passport", "gpa", "score", "form",
-                     "proposal", "essay", "reference")
-        for key in ("How", "Eligibility", "Benefits"):
-            for item in f.get(key, []):
-                if any(w in item.lower() for w in doc_words):
-                    add(item)
+        chip = re.split(r"[:;,—]\s|\s-\s", str(d), maxsplit=1)[0].strip().rstrip(".")
+        chip = re.sub(r"\s+", " ", chip)
+        if _is_real_doc_chip(chip) \
+                and chip.lower() not in [c.lower() for c in chips]:
+            chips.append(chip)
     return chips[:5]
 
 def benefit_tag(label, rest, i):
@@ -501,11 +542,52 @@ GENERIC_KW = {"scholarship", "scholarships", "fellowship", "internship",
               "opportunities", "application", "applications", "open",
               "japan", "europe", "korea", "qatar", "china", "germany",
               "france", "canada", "australia", "turkey", "malaysia",
-              "usa", "uk", "uae", "america", "england", "britain"}
+              "usa", "uk", "uae", "america", "england", "britain",
+              "free", "online", "certificate", "certificates",
+              "best", "top", "list"}
+
+def is_course_list(f):
+    title = f.get("Title", "").lower()
+    return bool(re.search(r"\bcourses?\b|\bcertificates?\b", title)) and bool(
+        f.get("CourseList") or f.get("What it covers") or f.get("Level"))
+
+_NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+              "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+              "eleven": 11, "twelve": 12}
+
+def course_counts(f):
+    """(total courses, free-credential courses) from article facts."""
+    blob = " ".join([f.get("Title", ""), f.get("Intro", ""),
+                     f.get("Deadline", ""), f.get("What it covers", "")])
+    total = None
+    m = re.search(r"\b(\d+)\s+(?:free\s+)?(?:ai\s+)?courses?\b", blob, re.I)
+    if m:
+        total = int(m.group(1))
+    elif f.get("CourseList"):
+        total = len(f["CourseList"])
+    cred = None
+    m = re.search(r"\b(\d+|one|two|three|four|five|six|seven|eight|nine|"
+                  r"ten|eleven|twelve)\s+(?:of\s+(?:the\s+)?\d+\s+)?"
+                  r"(?:courses?\s+)?(?:give|gives|offer|offers|include|"
+                  r"includes|have|has)\b[^.]{0,60}certificate", blob, re.I) \
+        or re.search(r"certificate or badge in\s+(\d+)\s+of", blob, re.I) \
+        or re.search(r"\b(\d+|nine|eight|seven|six|five)\s+of\s+(?:the\s+)?"
+                     r"\d+\s+courses?\b", blob, re.I)
+    if m:
+        v = m.group(1).lower()
+        cred = int(v) if v.isdigit() else _NUM_WORDS.get(v)
+    if cred is None and f.get("CourseList"):
+        yes = [c for c in f["CourseList"]
+               if c.get("credential", "").lower().startswith("yes")]
+        cred = len(yes) or None
+    return total, cred
 
 def keyword_for(f):
     """Specific programme keyword (utrip, euroculture), never a common
-    country word that would clash with other posts."""
+    country word that would clash with other posts. Course lists use
+    COURSES, never the generic FREE."""
+    if is_course_list(f):
+        return "COURSES"
     title = re.sub(r"\b(19|20)\d{2}\b", "", f["Title"])
     words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9]*", title)
              if w.lower() not in GENERIC_KW]
@@ -585,7 +667,13 @@ def fmt_date(s):
     return t
 
 def deadline_display(f):
-    if "not yet announced" in f.get("Deadline", "").lower():
+    # Course lists: "None; all 10 courses are self-paced" must never
+    # become the cover date/blob/footer text (overflow + repetition).
+    dl_low = f.get("Deadline", "").lower()
+    if re.search(r"^\s*none\b|no deadline|self-paced", dl_low) \
+            and not _deadline_date(f):
+        return "SELF-PACED"
+    if "not yet announced" in dl_low:
         m = re.search(r"expected in (" + "|".join(MONTHS) + r")\s+(20\d{2})",
                       f.get("Status", "") + " " + f.get("Intro", ""), re.I)
         return f"EXPECTED {m.group(1)[:3].upper()} {m.group(2)}" if m else "NOT ANNOUNCED"
@@ -616,7 +704,7 @@ def _money_fact(f):
 def type_of(f):
     blob = (f["Title"] + " " + f.get("Level", "")).lower()
     for label in ("internship", "fellowship", "scholarship", "conference",
-                  "summer school", "exchange"):
+                  "summer school", "exchange", "courses", "course"):
         if label in blob:
             return label
     if "master" in blob:
@@ -666,6 +754,18 @@ def hook_candidates(f, country, level_word):
         payoff_bits.append("health insurance")
     payoff = " + ".join(payoff_bits[:3])
     out = []
+    if is_course_list(f):
+        total, cred = course_counts(f)
+        topic = "ai " if re.search(r"\bai\b", f["Title"], re.I) else ""
+        cert = " with certificates" if "certificate" in blob else ""
+        text = (f"[[{total}]] free {topic}courses{cert}." if total
+                else f"free {topic}courses{cert}.")
+        sub = (f"{cred} give a free certificate or badge. "
+               f"all self-paced, no deadline." if cred
+               else "self-paced online. check each free credential.")
+        out.append(("course-list", text, sub,
+                    str(cred or total or "free"),
+                    "free certificates" if cred else "free courses"))
     if days is not None and 0 <= days <= 14:
         when = "today" if days == 0 else "tomorrow" if days == 1 else f"in [[{days} days]]"
         out.append(("urgency",
@@ -732,7 +832,7 @@ def pick_hook(f, country, level_word, url=""):
     cands = hook_candidates(f, country, level_word)
     if not cands:
         return None
-    if cands[0][0] == "urgency":
+    if cands[0][0] in ("urgency", "course-list"):
         formula, text, sub, b_top, b_bottom = cands[0]
         return {"formula": formula, "text": text, "sub": sub,
                 "badge_top": b_top, "badge_bottom": b_bottom,
@@ -760,6 +860,11 @@ def pick_hook(f, country, level_word, url=""):
 def big_number_for(f, hook=None):
     """One huge payoff number, never repeating the hook's own fact
     (v13: no duplicate big number + badge/hook same fact)."""
+    if is_course_list(f):
+        total, cred = course_counts(f)
+        if total:
+            return {"value": str(total), "label": "free ai courses"
+                    if re.search(r"\bai\b", f["Title"], re.I) else "free courses"}
     money = _money_fact(f)
     days = days_left(f)
     hook_text = ((hook or {}).get("text", "") if isinstance(hook, dict) else "")
@@ -784,12 +889,86 @@ def big_number_for(f, hook=None):
     return {"value": type_of(f), "label": "applications open"
             if f.get("Status", "").lower().startswith("open") else "see the guide"}
 
+def _direct_row(label, desc, tag=None):
+    label = clean_slide_line(label, 52)
+    desc = clean_slide_line(desc, 110)
+    if not label or not desc:
+        return None
+    row = {"n": "01", "b": esc(label), "s": esc(desc)}
+    if tag:
+        row["tag"] = tag
+    return row
+
+def _fallback_rows(f, kind):
+    """Real rows from the summary box / intro / course table when an
+    article has no Benefits/Eligibility list sections (course/list
+    articles). Never filler: every line is an article fact."""
+    rows = []
+    total, cred = course_counts(f)
+    if kind == "benefits":
+        if f.get("What it covers"):
+            rows.append(_direct_row(
+                "Free certificate or badge" if cred else "What it covers",
+                f["What it covers"].rstrip(".") + ".", ["t1", "Included"]))
+        if cred and total:
+            rows.append(_direct_row(
+                f"{cred} of {total} give a credential",
+                ("One course gives no certificate, so check before you start."
+                 if total - cred == 1 else
+                 "Check the credential column before you start each course."),
+                ["t1", "Included"]))
+        providers = [c["provider"] for c in f.get("CourseList", [])
+                     if c.get("provider")]
+        if providers:
+            names = ", ".join(dict.fromkeys(
+                re.sub(r"\s*\(.*?\)", "", p) for p in providers))[:72].rsplit(",", 1)[0]
+            rows.append(_direct_row(
+                "Trusted providers",
+                f"Providers include {names.rstrip(', ')}.", ["t2", "Included"]))
+        if re.search(r"self-paced|no deadline",
+                     f.get("Deadline", "") + f.get("Intro", ""), re.I):
+            rows.append(_direct_row(
+                "Self-paced, no deadline",
+                "Start anytime and learn at your own pace.",
+                ["t2", "Included"]))
+        for c in f.get("CourseList", [])[:3]:
+            if c.get("credential", "").lower().startswith("yes"):
+                rows.append(_direct_row(
+                    short(c["course"], 40),
+                    f"{c['provider']}. {c['credential']}"
+                    + (f", {c['time'].lower()}." if c.get("time") else "."),
+                    ["t2", "Included"]))
+    else:  # eligibility
+        if f.get("Who can apply"):
+            rows.append(_direct_row("Who can join",
+                                    f["Who can apply"].rstrip(".") + "."))
+        if f.get("Level"):
+            rows.append(_direct_row("Level",
+                                    f["Level"].rstrip(".") + "."))
+        if f.get("How to apply"):
+            rows.append(_direct_row("How to join",
+                                    f["How to apply"].rstrip(".") + "."))
+        if f.get("How"):
+            first = complete_sentence(
+                " ".join(re.split(r"(?<=[.!?])\s+", f["How"][0])[1:]), 110)
+            if first:
+                rows.append(_direct_row("Start here", first))
+        elif re.search(r"international learners|anyone online|open to",
+                       f.get("Intro", "") + f.get("Who can apply", ""), re.I):
+            rows.append(_direct_row(
+                "Open online",
+                "Open to international learners online."))
+    return [r for r in rows if r]
+
 def build_content(f):
     """v8 standard: exactly 5 slides — cover, benefits,
     eligibility+documents, deadlines, CTA. No filler cards."""
     country, keyword = country_of(f), keyword_for(f)
     year = (re.search(r"\b(20\d{2})\b", f["Title"]) or [None, ""])[1]
-    programme = short(re.sub(r"\b20\d{2}\b.*$", "", f["Title"]).strip(" -"), 30)
+    programme = short(re.sub(r"\b20\d{2}\b.*$", "", f["Title"]).strip(" -"), 44)
+    pill_text = (f"{programme} {year}".strip()
+                 if type_of(f) in programme.lower()
+                 else f"{programme} · {type_of(f)} {year}".strip())
     level_word = {"Master’s": "master's", "Master&rsquo;s": "master's",
                   "PhD": "phd", "Bachelor’s": "bachelor's",
                   "Bachelor&rsquo;s": "bachelor's"}.get(level_of(f), "studies")
@@ -802,9 +981,11 @@ def build_content(f):
         warning = (f"Questions close {inq.strftime('%d %b').lstrip('0')} "
                    f"— ask before then.")
     slides = [{"type": "hook", "warning": esc(warning),
-               "pill": esc(short(f"{programme} · {type_of(f)} {year}".strip(), 44)),
+               "pill": esc(short(pill_text, 52)),
                "date": esc(deadline_display(f)),
-               "date_label": "Apply by" if _deadline_date(f) else "Applications",
+               "date_label": ("Apply by" if _deadline_date(f)
+                              else "Self-paced" if deadline_display(f) == "SELF-PACED"
+                              else "Applications"),
                "sub": esc(hook["sub"] if hook else ""),
                "hook": hook, "big": big}]
 
@@ -812,11 +993,17 @@ def build_content(f):
     covered = [b for b in benefits if not b.lower().startswith("not covered")]
     not_covered = [b for b in benefits if b.lower().startswith("not covered")]
     rows = make_rows(covered, 3, benefit_tag, funding=True)
+    if len(rows) < 3:  # course/list: summary + intro + course table
+        seen = {html.unescape(r["b"]).lower() for r in rows}
+        for r in _fallback_rows(f, "benefits"):
+            if len(rows) >= 4:
+                break
+            if html.unescape(r["b"]).lower() not in seen:
+                rows.append(r)
     rows += make_rows(not_covered[:1], 1, benefit_tag, funding=True)
+    rows = rows[:4]
     for i, r in enumerate(rows, 1):
         r["n"] = f"{i:02d}"
-    if not rows and f.get("What it covers"):
-        rows = make_rows([x.strip() for x in re.split(r",| and ", f["What it covers"]) if x.strip()], 4, benefit_tag, funding=True)
     slides.append({"type": "rows", "kind": "funding", "tag": "Benefits",
                    "plain": "What you", "accent": "get", "rows": rows,
                    "big": big})
@@ -833,14 +1020,26 @@ def build_content(f):
                 return i
         return 9
     rows = make_rows(sorted(elig, key=elig_rank), 3, require_desc=True)
+    if len(rows) < 3:
+        seen = {html.unescape(r["b"]).lower() for r in rows}
+        for r in _fallback_rows(f, "eligibility"):
+            if len(rows) >= 4:
+                break
+            if html.unescape(r["b"]).lower() not in seen:
+                rows.append(r)
+    rows = rows[:4]
+    for i, r in enumerate(rows, 1):
+        r["n"] = f"{i:02d}"
     # exact degree-completion requirement stays verbatim (date included)
     for r in rows:
         r["s"] = esc(fmt_date(html.unescape(r["s"])))
     docs = document_chips(f)
     how_first = make_rows(f["How"], 1, require_desc=True)
     slides.append({"type": "rows", "kind": "eligibility",
-                   "tag": "Eligibility · Documents",
-                   "plain": "Who can", "accent": "apply", "rows": rows,
+                   "tag": "Eligibility · Documents" if docs else "Eligibility",
+                   "plain": "Who can",
+                   "accent": "join" if is_course_list(f) else "apply",
+                   "rows": rows,
                    "big": big, "documents": docs,
                    "how_first": how_first[0] if how_first else None})
 
@@ -882,7 +1081,9 @@ def build_content(f):
     slides.append({"type": "dates", "kind": "dates", "tag": "Deadlines",
                    "plain": "Key", "accent": "dates", "rows": date_rows,
                    "big": big, "warning": esc(warning),
-                   "save": "Save this post before the deadline."})
+                   "save": ("Save this post before the deadline."
+                            if _deadline_date(f)
+                            else "Save this post for later.")})
 
     slides.append({"type": "cta", "keyword": keyword, "path": path,
                    "big": big})
@@ -903,7 +1104,7 @@ def build_content(f):
                                          if country else f"this {type_of(f)}.")
         if s.get("sub") is not None:
             s["sub"] = esc(clean_slide_line(html.unescape(s["sub"])) or
-                           "Check the full guide before you apply.")
+                           "Check benefits, eligibility and dates.")
         if s.get("warning"):
             s["warning"] = esc(clean_slide_line(html.unescape(s["warning"])))
         for key in ("pill", "date", "date_label", "save", "tag",
@@ -911,17 +1112,22 @@ def build_content(f):
             if s.get(key):
                 cleaned = clean_slide_line(html.unescape(s[key]), 90)
                 if not cleaned and key == "save":
-                    cleaned = "Save this post before the deadline."
+                    cleaned = ("Save this post before the deadline."
+                               if _deadline_date(f)
+                               else "Save this post for later.")
                 s[key] = esc(cleaned)
         if s.get("big"):
             for key in ("value", "label"):
                 v = clean_slide_line(str(s["big"].get(key, "")), 60)
                 if v:
                     s["big"][key] = v
-        if s.get("documents"):
+        if s.get("documents") is not None:
             s["documents"] = [c for c in
                               (clean_slide_line(d, 34) for d in s["documents"])
-                              if c] or document_chips(f)
+                              if c and _is_real_doc_chip(c)]
+            if s.get("kind") == "eligibility":
+                s["tag"] = ("Eligibility · Documents" if s["documents"]
+                            else "Eligibility")
         kept = []
         for r in s.get("rows", []):
             limit = 110
@@ -930,11 +1136,10 @@ def build_content(f):
             if not b:
                 continue
             if not desc:
-                desc = ("Not covered by this programme."
-                        if b.lower().startswith("not covered")
-                        else "See the full guide for the exact date."
-                        if s["type"] == "dates"
-                        else "See the full guide for the exact rule.")
+                if b.lower().startswith("not covered"):
+                    desc = "Not covered by this programme."
+                else:
+                    continue  # drop empty card; QA fails if too few rows
             r["b"], r["s"] = esc(b), esc(desc)
             if r.get("note"):
                 r["note"] = esc(clean_slide_line(html.unescape(r["note"]), 90))
@@ -943,10 +1148,7 @@ def build_content(f):
                             clean_slide_line(str(r["tag"][1]), 30) or "Note"]
             kept.append(r)
         if s.get("rows") is not None:
-            if not kept:  # empty rows also fails this QA item
-                kept = [{"n": "01", "b": "Check the guide",
-                         "s": "See the full guide for the exact rule."}]
-            s["rows"] = kept
+            s["rows"] = kept  # empty/filler rows fail QA, never padded
             for i, r in enumerate(kept, 1):
                 r["n"] = f"{i:02d}"
     content = {"name": "post", "theme": theme_for(f), "slides": slides,
@@ -981,10 +1183,38 @@ def slide_text_dump(content):
             lines.append("PATH: insurab.com" + s.get("path", ""))
     return "\n".join(lines)
 
+FILLER = re.compile(r"check the guide|see the full guide for the exact|"
+                    r"check the full guide before you apply", re.I)
+
 def validate_content(content):
     issues = []
     if len(content["slides"]) != 5:
         issues.append(f"slide count {len(content['slides'])} != 5")
+    slides = content["slides"]
+    if slides:
+        hook = (slides[0].get("hook") or {}).get("text", "")
+        if not hook:
+            issues.append("slide 1: missing hook (programme-title fallback)")
+        if re.search(r"\bprogramme\b", hook, re.I) and \
+                "programme" not in html.unescape(slides[0].get("pill", "")).lower():
+            issues.append(f"slide 1: generic programme hook: {hook!r}")
+        date = html.unescape(slides[0].get("date", ""))
+        if len(date) > 20 or date.lower().startswith("none"):
+            issues.append(f"slide 1: cover date/blob text overflow: {date!r}")
+        big = slides[0].get("big") or {}
+        if len(str(big.get("value", ""))) > 12 or len(str(big.get("label", ""))) > 28:
+            issues.append(f"slide 1: blob/sticker text overflow: {big!r}")
+    if content.get("keyword", "").lower() in GENERIC_KW:
+        issues.append(f"generic keyword: {content.get('keyword')!r}")
+    for idx, minimum in ((1, 2), (2, 2), (3, 1)):
+        if len(slides) > idx and len(slides[idx].get("rows", [])) < minimum:
+            issues.append(f"slide {idx + 1}: only "
+                          f"{len(slides[idx].get('rows', []))} real rows "
+                          f"(need {minimum}, filler not allowed)")
+    if len(slides) > 2:
+        for d in slides[2].get("documents", []):
+            if not _is_real_doc_chip(d):
+                issues.append(f"slide 3: fake document chip: {d!r}")
     for i, s in enumerate(content["slides"], 1):
         texts = []  # (where, line) — EVERY displayed line is validated
         if s.get("hook"):
@@ -1012,6 +1242,8 @@ def validate_content(content):
                 texts.append((f"row {r.get('n')} note",
                               html.unescape(r["note"])))
         for where, t in texts:
+            if t and FILLER.search(t):
+                issues.append(f"slide {i} {where}: filler card: {t!r}")
             if t and validate_line(t, 110):
                 issues.append(f"slide {i} {where}: "
                               f"{validate_line(t, 110)}: {t!r}")
@@ -1041,14 +1273,34 @@ def qa_checklist(content, f=None):
     tags = [s.get("tag", "") for s in slides]
     add("per-slide tags (Benefits/Eligibility·Documents/Deadlines)",
         tags[1] == "Benefits" and "Eligibility" in tags[2]
-        and "Documents" in tags[2] and tags[3] == "Deadlines", str(tags))
+        and ("Documents" in tags[2]) == bool(slides[2].get("documents"))
+        and tags[3] == "Deadlines", str(tags))
+    add("no filler/empty cards (real rows only)",
+        not FILLER.search(dump)
+        and len(slides[1].get("rows", [])) >= 2
+        and len(slides[2].get("rows", [])) >= 2
+        and len(slides[3].get("rows", [])) >= 1,
+        str([len(s.get("rows", [])) for s in slides]))
+    add("cover blob/date text fits (no deadline-none overflow)",
+        len(html.unescape(slides[0].get("date", ""))) <= 20
+        and not html.unescape(slides[0].get("date", "")).lower().startswith("none")
+        and "deadline none" not in dump.lower(),
+        slides[0].get("date", ""))
+    if f and is_course_list(f):
+        _hook = (slides[0].get("hook") or {}).get("text", "").lower()
+        add("course-list hook + keyword (not programme/FREE)",
+            "courses" in _hook and "programme" not in _hook
+            and content["keyword"] == "COURSES",
+            f"{_hook} / {content['keyword']}")
     add("specific keyword (not country/common)",
         content["keyword"].lower() not in GENERIC_KW, content["keyword"])
     add("CTA shows exact article path",
         bool(content.get("path")) and content["path"] != "/", content.get("path", ""))
     add("save prompt on dates slide", bool(slides[3].get("save")))
-    add("documents merged into eligibility slide",
-        bool(slides[2].get("documents")))
+    add("documents real chips or section omitted",
+        all(_is_real_doc_chip(d) for d in slides[2].get("documents", []))
+        and ("Documents" in tags[2]) == bool(slides[2].get("documents")),
+        str(slides[2].get("documents")))
     dates = slides[3].get("rows", [])
     add("dates: header never data, label/value paired",
         bool(dates) and all(html.unescape(r["b"]).lower() not in
@@ -1254,18 +1506,30 @@ def qa_report(content, f=None):
     return "\n".join(lines)
 
 def caption(f, keyword):
-    deadline = short_date(f.get("Deadline", ""))
+    deadline = short_date(f.get("Deadline", "")) if _deadline_date(f) else ""
     title = clean_slide_line(f["Title"], 140) or "Insurab opportunity"
-    hook = f"🎓 {title}" + (f" — apply by {deadline.title()}." if deadline else ".")
-    sentence = (clean_slide_line(f.get("Intro", ""), 170)
-                or clean_slide_line(f.get("What it covers", ""), 120))
+    hook = f"🎓 {title}" + (f" — apply by {deadline.title()}." if deadline
+                            else " — self-paced, no deadline."
+                            if deadline_display(f) == "SELF-PACED" else ".")
+    if is_course_list(f):
+        _total, _cred = course_counts(f)
+        sentence = (f"{_total} self-paced courses, {_cred} with a free "
+                    f"certificate or badge." if _total and _cred else
+                    clean_slide_line(f.get("What it covers", ""), 120))
+    else:
+        sentence = (complete_sentence(f.get("Intro", ""), 170)
+                    or clean_slide_line(f.get("What it covers", ""), 120))
     if sentence and not sentence.endswith("."):
         sentence += "."
     country = country_of(f).replace(" ", "")
-    tags = ["#FullyFundedScholarship", "#Scholarships2027"]
-    if country:
-        tags.append(f"#StudyIn{country}")
-    tags += ["#InternationalStudents", "#Scholarships"]
+    if is_course_list(f):
+        tags = ["#FreeCourses", "#AICourses", "#FreeCertificates",
+                "#OnlineLearning", "#InternationalStudents"]
+    else:
+        tags = ["#FullyFundedScholarship", "#Scholarships2027"]
+        if country:
+            tags.append(f"#StudyIn{country}")
+        tags += ["#InternationalStudents", "#Scholarships"]
     credit = ""
     _credits = []
     for photo in (f.get("_photo") or {}, f.get("_photo_cta") or {}):

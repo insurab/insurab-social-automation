@@ -17,7 +17,7 @@ import hashlib, json, os, re
 from render_visual import (
     ASSETS, blob_html, cert_html, clean, confetti_html, decor_for, esc,
     eyebrow_html, fetch_real_photos, flag_html,
-    file_url, foot, head, highlight_for, photo_side_for, row_icon,
+    file_url, foot, foot_left_for, head, highlight_for, photo_side_for, row_icon,
     scribble_svg, sticker_html, treat_hero)
 
 WARM = "#f2ece0"          # warm off-white, every slide (no navy slide)
@@ -75,13 +75,13 @@ h2{font-size:92px;line-height:1;font-weight:900;letter-spacing:-2.5px;text-trans
 .sticker b{font-weight:900;line-height:1}
 .sticker span{font-size:25px;font-weight:800;text-transform:uppercase;letter-spacing:1px;margin-top:8px;line-height:1.2}
 .sticker.sticker-cover{position:relative;margin-top:auto}
-.decor-row{margin-top:auto;display:flex;align-items:flex-end;z-index:4}
+.decor-row{margin-top:auto;display:flex;align-items:flex-end;z-index:4;flex-shrink:1;min-height:0}
 .decor-row.right{justify-content:flex-end}
 .decor-row.left{justify-content:flex-start}
-.blob{width:470px;min-height:380px;background:__ACCENT__;color:#fff;border-radius:58% 42% 55% 45%/52% 58% 42% 48%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:44px;transform:rotate(-3deg)}
+.blob{width:470px;min-height:340px;max-height:440px;overflow:hidden;flex-shrink:1;background:__ACCENT__;color:#fff;border-radius:58% 42% 55% 45%/52% 58% 42% 48%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:44px;transform:rotate(-3deg)}
 .blob .b-small{font-size:24px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase}
-.blob .b-date{font-size:96px;font-weight:900;line-height:1;letter-spacing:-2px;margin-top:10px}
-.blob .b-sub{font-size:30px;font-weight:700;margin-top:12px}
+.blob .b-date{font-size:84px;font-weight:900;line-height:1;letter-spacing:-2px;margin-top:10px;max-width:100%;overflow-wrap:break-word}
+.blob .b-sub{font-size:30px;font-weight:700;margin-top:12px;max-width:100%;overflow-wrap:break-word}
 .cert{width:520px;background:#fffdf6;border:3px solid #c9a227;border-radius:14px;padding:36px 40px;text-align:center;transform:rotate(-3deg);box-shadow:0 20px 44px rgba(22,19,14,.16);position:relative}
 .cert .c-small{font-size:21px;font-weight:850;letter-spacing:3px;text-transform:uppercase;color:#8a5a18}
 .cert .c-name{font-family:SerifIt,serif;font-style:italic;font-size:64px;margin-top:14px}
@@ -182,8 +182,7 @@ def cover_slide(f, content, i, n, photo, side, decor, country=""):
     warning = (f'<div class="warning">{esc(clean(hook.get("warning", "")))}</div>'
                if hook.get("warning") else "")
     deadline = clean(hook.get("date", ""))
-    foot_left = (f"deadline {deadline.lower()}" if deadline
-                 and deadline.upper() != "OPEN NOW" else "insurab.com")
+    foot_left = foot_left_for(deadline, cover=True)
     inner = f"""{head(i, n, 0, "")}
 {eyebrow_html(hook, country)}
 <h1 class="{h1_class}">{title}</h1>
@@ -216,7 +215,7 @@ def rows_slide(s, i, n, deadline):
     inner = f"""{head(i, n, 0, s.get("tag", ""), inner=True)}
 <h2>{esc(plain)} <span class="serif">{esc(accent)}</span></h2>{scribble_svg()}
 <div class="rows ruled{" has-docs" if docs else ""}">{body}</div>{docs}
-{foot("deadline " + deadline.lower() if deadline else "insurab.com", i, n)}"""
+{foot(foot_left_for(deadline), i, n)}"""
     return f'<section class="slide alt">{inner}</section>'
 
 
@@ -241,7 +240,7 @@ def dates_slide(s, i, n, deadline):
     inner = f"""{head(i, n, 0, s.get("tag", "Deadlines"), inner=True)}
 <h2>key <span class="serif">dates</span></h2>{scribble_svg()}
 <div class="rows date-rows ruled">{body}</div>{save}
-{foot("deadline " + deadline.lower() if deadline else "insurab.com", i, n)}"""
+{foot(foot_left_for(deadline), i, n)}"""
     return f'<section class="slide">{inner}</section>'
 
 
@@ -255,7 +254,7 @@ def cta_slide(s, i, n, photo, side, decor, hook, country=""):
 <div class="kw" style="font-size:{kw_size}px">&ldquo;{esc(kw)}&rdquo;</div>
 <p>i&rsquo;ll dm you the link to the article.</p>
 <div class="path">insurab.com{esc(path)}</div>
-{_decor_html(0 if decor != 0 else 2, hook, side, country)}
+{_decor_html(2 if clean(hook.get('date','')).upper() in ('SELF-PACED','NO DEADLINE') else (0 if decor != 0 else 2), hook, side, country)}
 {foot("insurab.com", i, n)}"""
     return (f'<section class="slide hero cta alt side-{side}">'
             f'{confetti_html(kw)}{_photo_img(photo, side, "cta-photo")}{inner}</section>')
@@ -265,7 +264,7 @@ OVERLAP_JS = """() => {
   const pairs = [['.rows','.docs'],['.docs','.foot'],['.rows','.foot'],
     ['.head','h1'],['.head','h2'],['.head','.eyebrow'],['h2','.rows'],
     ['.saveprompt','.foot'],['.warning','.foot'],['.decor-row','.foot'],
-    ['.decor-row','.sub'],['.kw','.foot'],['.path','.foot']];
+    ['.decor-row','.sub'],['.decor-row','h1'],['.kw','.foot'],['.path','.foot']];
   const bad = [];
   document.querySelectorAll('.slide').forEach((sl, i) => {
     for (const [a, b] of pairs) {
@@ -293,6 +292,18 @@ OVERLAP_JS = """() => {
       const ic = rw.querySelector('.n');
       if (ic && ic.getBoundingClientRect().left < rr.left + 24)
         bad.push(`slide${i+1}:card-icon-clipped`);
+    });
+    sl.querySelectorAll('.blob,.cert,.sticker').forEach(el => {
+      if (el.scrollHeight > el.clientHeight + 4 ||
+          el.scrollWidth > el.clientWidth + 4)
+        bad.push(`slide${i+1}:decor-text-overflow`);
+      const er = el.getBoundingClientRect();
+      el.querySelectorAll('.b-date,.b-sub,.b-small').forEach(t => {
+        const tr = t.getBoundingClientRect();
+        if (tr.left < er.left + 8 || tr.right > er.right - 8 ||
+            tr.top < er.top + 8 || tr.bottom > er.bottom - 8)
+          bad.push(`slide${i+1}:blob-text-overflow`);
+      });
     });
     const sr = sl.getBoundingClientRect();
     sl.querySelectorAll('.foot,.docs,.chips').forEach(el => {
