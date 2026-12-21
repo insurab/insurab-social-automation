@@ -14,6 +14,29 @@ const STYLES = {
 };
 const SLOT_UTC_HOURS = [5, 8, 11, 14, 17];
 
+// Parse a Telegram message forgivingly: the style command and the Insurab
+// URL may appear anywhere, in any order, and the style may be repeated
+// (e.g. "/carousel /carousel2 URL" from tapping a command suggestion then
+// typing another). When several styles appear, the LAST one wins, because
+// that is the one the user typed most recently on purpose.
+export function parseCommand(text) {
+  const raw = String(text || "");
+  // Style commands, optionally with @botname suffix. The negative lookahead
+  // stops "/carousel" matching the head of "/carousel2" (regex alternation
+  // order also puts carousel2 first), and stops "/posterx" matching.
+  const styleMatches = [...raw.matchAll(/\/(carousel2|carousel|table|poster)(?:@\w+)?(?![\w])/gi)];
+  const lastStyle = styleMatches.length
+    ? "/" + styleMatches[styleMatches.length - 1][1].toLowerCase()
+    : null;
+  const style = lastStyle ? STYLES[lastStyle] : null;
+  // First Insurab URL anywhere in the message; strip trailing punctuation
+  // a sentence may add (")", ".", "," etc.) but keep the path intact.
+  const urlMatch = raw.match(/https?:\/\/(?:www\.)?insurab\.com\/[^\s<>"']*/i);
+  const url = urlMatch ? urlMatch[0].replace(/[)\].,;:!?]+$/, "") : null;
+  const isQueue = !style && !url && /(?:^|\s)\/queue(?:@\w+)?(?![\w])/i.test(raw);
+  return { style, styleCommand: lastStyle, url, isQueue };
+}
+
 export function nextSlot(from = new Date()) {
   const d = new Date(from);
   for (let add = 0; add < 3; add++) {
@@ -110,20 +133,24 @@ export default {
 
     const msg = update.message;
     if (!msg || String(msg.chat.id) !== String(env.TELEGRAM_CHAT_ID)) return new Response("ok");
-    const text = (msg.text || "").trim();
-    if (text === "/queue") {
+    const text = (msg.text || msg.caption || "").trim();
+    const parsed = parseCommand(text);
+    if (parsed.isQueue) {
       const q = JSON.parse(await env.QUEUE.get("queue") || "[]");
       await tg(env, "sendMessage", { chat_id: msg.chat.id,
         text: q.length ? q.map((j, i) => `${i + 1}. ${j.style} ${j.url} -> ${j.slot}`).join("\n") : "Queue is empty." });
       return new Response("ok");
     }
-    const m = text.match(/^(\/\w+)\s+(https:\/\/insurab\.com\/\S+)/);
-    if (!m || !STYLES[m[1]]) {
-      await tg(env, "sendMessage", { chat_id: msg.chat.id,
-        text: "Send: /carousel URL, /carousel2 URL, /table URL or /poster URL. /queue shows waiting posts." });
+    if (!parsed.style || !parsed.url) {
+      const help = parsed.style && !parsed.url
+        ? `I found ${parsed.styleCommand} but no Insurab article link. Send it like this:\n${parsed.styleCommand} https://insurab.com/your-article/`
+        : parsed.url && !parsed.style
+          ? `I found your Insurab link but no style. Add one style, like this:\n/carousel2 ${parsed.url}\nStyles: /carousel or /carousel2.`
+          : "Send a style plus an Insurab article link, like this:\n/carousel2 https://insurab.com/your-article/\nStyles: /carousel or /carousel2. /queue shows waiting posts.";
+      await tg(env, "sendMessage", { chat_id: msg.chat.id, text: help });
       return new Response("ok");
     }
-    const job = { id: crypto.randomUUID(), style: STYLES[m[1]], url: m[2], status: "creating", created: new Date().toISOString() };
+    const job = { id: crypto.randomUUID(), style: parsed.style, url: parsed.url, status: "creating", created: new Date().toISOString() };
     await env.QUEUE.put(`job:${job.id}`, JSON.stringify(job));
     await dispatchCreate(env, job);
     await tg(env, "sendMessage", { chat_id: msg.chat.id, text: `Creating ${job.style} post. Preview will come here for your Yes.` });
