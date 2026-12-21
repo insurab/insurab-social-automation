@@ -1,41 +1,15 @@
 #!/usr/bin/env python3
-"""Insurab carousel v13: clean graphic-design integration.
-Handle LEFT corner, logo RIGHT corner (separate, bigger). No grid
-background, no skyline bars, no arch/inner-strip photos. Strict
-photo relevance (destination/host/topic, never backpack/street-back). Cover heading in one corner, half the page
-clear photo/decor, low text - not title+text everywhere. Keeps v10:
-reference-style photo, side rotates, cover!=CTA photo, real photo,
-rotating design, new colours per post.
-
-Competitor pattern (inspired, not copied): huge lowercase benefit hook with
-italic serif accent word, one badge, low text, one idea per slide.
-Every post differs: 3 layout variants chosen by article-URL hash
-(0 cream editorial / 1 solid accent / 2 white grid), palette from
-country/funder accent + complementary highlight. All variants share the
-reference photo treatment (@fully.scholarships pattern, inspired not
-copied): cover real photo fills 45% full-height on the LEFT or RIGHT
-(rotates per article hash, like the reference feed), slightly
-desaturated, inner edge alpha-faded into the background (no card, no
-arch, no border), subject clear; text owns the opposite 55%.
-CTA uses a SECOND, different photo from the pool on the opposite
-side - never the same image as the cover. Inner slides get only a
-small faded strip of the cover photo on the cover-photo side.
-Inter Black tight hook type, @insurab.global LEFT corner, Insurab
-logo RIGHT corner, deadline bottom-left, slide count bottom-right.
-Real photo: Pixabay API first (when PIXABAY_API_KEY secret is set),
-then Openverse API (CC0/BY), Wikimedia Commons (CC0/BY only)
-fallback, article og:image last. BY credit recorded in f['_photo'] and
-photo-credit.txt; create_post adds it to the caption. Facts only from
-create_post.build_content(); nothing invented, not-covered kept.
+"""Insurab carousel: designed graphics only, no people photos.
+Handle LEFT, transparent logo RIGHT, cream dominant, huge hook.
+Cover/CTA use professional inline SVG graphics related to the
+opportunity (AI chip/laptop/certificate, passport/plane/flag,
+lab flask, etc.). No stock, people, building or place photos are
+fetched or rendered. Facts only from create_post.build_content().
 """
-import colorsys
 import hashlib
 import html as html_mod
-import json
 import os
 import re
-import urllib.parse
-import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, "assets")
@@ -68,9 +42,8 @@ def variant_for(url, title=""):
     return int(hashlib.sha256(key.encode()).hexdigest(), 16) % 3
 
 
-def photo_side_for(url, title=""):
-    """Cover photo side rotates per article: hash % 2 -> left/right,
-    so consecutive posts do not all put the photo on the same side."""
+def graphic_side_for(url, title=""):
+    """Designed-graphic side rotates per article: hash % 2."""
     key = (url or title or "insurab").strip().lower()
     return "left" if int(hashlib.sha256(key.encode()).hexdigest(), 16) % 2 == 0 else "right"
 
@@ -94,856 +67,118 @@ def highlight_for(accent_hex):
     return "#ffd23f"
 
 
-# ---------- real photo fetching (license-safe) ----------
 
-def _get_json(url):
-    last = None
-    for attempt in range(3):
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": API_UA,
-                                                       "Accept": "application/json"})
-            return json.loads(urllib.request.urlopen(req, timeout=25).read())
-        except Exception as exc:
-            last = exc
-            import time; time.sleep(3 * (attempt + 1))
-    raise last
-
-
-TOPIC_PHOTOS = [
-    (r"woods hole|whoi|oceanograph|marine|ocean|sea research|fisheries",
-     ["Woods Hole Oceanographic Institution", "Cape Cod coastline village",
-      "ocean research vessel at sea", "marine biology laboratory research",
-      "Woods Hole harbor coast"],
-     ["woods hole","cape cod","research vessel","marine laboratory","coastline","harbor"]),
-    (r"space|nasa|astronom|aerospace|satellite",
-     ["space research laboratory telescope", "observatory telescope night",
-      "aerospace engineering laboratory"],
-     ["space","telescope","observatory","aerospace","satellite"]),
-    (r"medical|medicine|health|nursing|hospital|clinical|pharma",
-     ["medical student laboratory research", "hospital clinical research student",
-      "nurse student hospital smiling"],
-     ["medical","hospital","clinical","laboratory","health"]),
-    (r"law|legal|human rights|policy|governance",
-     ["law student library studying", "courthouse columns landmark",
-      "parliament landmark exterior"],
-     ["law","courthouse","parliament","university"]),
-    (r"engineer|robot|computer|artificial intelligence|\bai\b|technology|data science",
-     ["engineering research laboratory", "robotics laboratory university",
-      "computer science student laptop laboratory"],
-     ["engineering","robot","laboratory","computer","technology"]),
-    (r"agricultur|food security|climate|environment|sustainab|energy",
-     ["climate research laboratory", "renewable energy research field",
-      "agriculture research greenhouse"],
-     ["climate","energy","agriculture","greenhouse","environment"]),
-    (r"business|management|mba|finance|economics",
-     ["business student laptop studying", "finance student library studying",
-      "mba student presenting laptop"],
-     ["business","finance","university","campus"]),
-    (r"art|design|music|film|architecture school",
-     ["art student studio painting", "museum landmark exterior",
-      "design student studio workspace"],
-     ["art","museum","design","studio","architecture"]),
-]
-
-def _topic(f):
-    blob = " ".join(str(f.get(k,"")) for k in
-                    ("Title","Host","Field","Level","Intro")).lower()
-    for pat, queries, terms in TOPIC_PHOTOS:
-        if re.search(pat, blob):
-            return queries, terms
-    return [], []
-
+# ---------- v24 designed graphics only (no people/photos) ----------
 def _is_course_article(f):
-    """Course/list articles (free AI courses): the subject is online
-    learning, NOT a place. A generic glass campus/office building is
-    never relevant here (Khalid production screenshot 2026-12-21)."""
-    title = (f.get("Title", "") or "").lower()
-    blob = " ".join(str(f.get(k, "")) for k in
-                    ("Title", "Intro", "Level", "What it covers")).lower()
-    return bool(re.search(r"\bcourses?\b|\bcertificates?\b|online learning|e-?learning", title)) and bool(
-        f.get("CourseList") or f.get("What it covers") or f.get("Level")
-        or re.search(r"online|self-paced|free certificate", blob))
+    title=(f.get("Title","") or "").lower()
+    blob=" ".join(str(f.get(k,"")) for k in ("Title","Intro","Level","What it covers")).lower()
+    return bool(re.search(r"\bcourses?\b|\bcertificates?\b|online learning|e-?learning",title)) and bool(
+        f.get("CourseList") or f.get("What it covers") or f.get("Level") or re.search(r"online|self-paced|free certificate",blob))
 
-COURSE_QUERIES = [
-    "student laptop online learning smiling",
-    "young woman laptop studying online course smiling",
-    "student computer programming smiling",
-    "person holding certificate laptop smiling",
-    "online learning student headphones laptop",
-    "student artificial intelligence laptop",
-]
-
-def _photo_queries(f, country):
-    """Strict relevance: host/topic first, then destination campus/
-    landmark. Never generic street/backpack/walking-away people.
-    Course articles: student+laptop/computer/online/certificate/AI
-    searches ONLY - no campus/building/place queries at all."""
+def graphic_kind_for(f, country=""):
+    """Related designed-graphic kind for every opportunity type."""
+    blob=" ".join(str(f.get(k,"")) for k in ("Title","Host","Field","Level","Intro","What it covers")).lower()
     if _is_course_article(f):
-        qs = list(COURSE_QUERIES)
-        blob = (f.get("Title", "") + " " + f.get("Intro", "")).lower()
-        if re.search(r"artificial intelligence|\bai\b", blob):
-            qs.insert(0, "student artificial intelligence computer smiling")
-            qs.insert(1, "ai robot student laptop")
-        return list(dict.fromkeys(qs))
-    topic_q, _terms = _topic(f)
-    c = country.lower()
-    dest = {
-        "japan": ["Kyoto pagoda temple exterior", "University of Tokyo Yasuda Auditorium exterior",
-                  "Tokyo Tower landmark exterior", "Mount Fuji Japan landmark",
-                  "Osaka Castle Japan exterior", "Kyoto Fushimi Inari shrine"],
-        "europe": ["Bruges canal landmark", "Vilnius old town landmark",
-                   "student studying library europe"],
-        "qatar": ["Education City landmark", "Qatar University student studying",
-                  "Doha skyline landmark tower"],
-        "korea": ["Seoul National University student", "Seoul student studying library",
-                  "Gyeongbokgung palace Seoul landmark"],
-        "south korea": ["Seoul National University student", "Gyeongbokgung palace Seoul landmark"],
-        # usa/uk: no generic building queries - they returned the
-        # brick building / NYC skyline in production (v15)
-        "usa": [], "uk": [],
-    }.get(c, [])
-    # v19: student/person FIRST like Fully Scholarships; place/
-    # landmark is only a fallback, not important on the cover.
-    person_q = [f"student studying library laptop {country}",
-                f"{country} student laptop studying smiling",
-                "student studying library books smiling",
-                "scientist research laboratory smiling",
-                "student holding certificate laptop smiling"] if country else [
-                "student studying library laptop smiling",
-                "scientist research laboratory smiling"]
-    qs = person_q + list(topic_q) + dest
-    if country and not dest and not topic_q:
-        qs += [f"{country} student studying library",
-               f"{country} student laptop smiling"]
-    if not qs:
-        qs = ["student studying library smiling",
-              "student laptop research smiling"]
-    return list(dict.fromkeys(qs))
+        return "ai-course" if re.search(r"artificial intelligence|\bai\b|machine learning|data science",blob) else "course"
+    rules=[
+        (r"medical|medicine|health|nursing|hospital|clinical|pharma","medical"),
+        (r"space|nasa|astronom|aerospace|satellite","space"),
+        (r"engineer|robot|computer|technology|programming","engineering"),
+        (r"business|management|mba|finance|economics","business"),
+        (r"law|legal|human rights|policy|governance","law"),
+        (r"agricultur|climate|environment|sustainab|energy|food security","climate"),
+        (r"woods hole|whoi|oceanograph|marine|ocean|fisheries|research|lab|laboratory|science|fellowship","lab"),
+        (r"internship|trainee|work experience","internship"),
+        (r"scholarship|university|bachelor|master|phd|degree|study","scholarship"),
+    ]
+    for pat,kind in rules:
+        if re.search(pat,blob): return kind
+    return "scholarship" if country else "opportunity"
 
-GENERIC_PHOTO_TERMS = {"university","campus","laboratory","lab","research",
-                       "landmark","architecture","building","city","town",
-                       "student","students","education","school","college"}
-# Broad country words never prove relevance on their own: a generic
-# brick building / NYC skyline tagged "america" is not Woods Hole.
-BROAD_PLACE_TERMS = {"usa","america","united states","uk","britain",
-                     "england","europe","european"}
-
-def _host_terms(f):
-    """v22 named-host evidence: full host phrase + distinctive proper
-    tokens from Host (University of Tokyo -> university of tokyo,
-    tokyo; Woods Hole Oceanographic Institution -> woods hole...).
-    Generic words alone (university/institute) never count."""
-    host = clean(f.get("Host", "") or "")
-    if not host:
-        return []
-    out = [host.lower()]
-    stop = GENERIC_PHOTO_TERMS | {"of", "the", "and", "for", "in",
-                                  "institute", "institution", "centre",
-                                  "center", "foundation", "programme",
-                                  "program", "scholarship", "fellowship"}
-    toks = [t.lower() for t in re.findall(r"[A-Za-z][A-Za-z\-']+", host)]
-    # a city/country token alone (Tokyo in University of Tokyo) is
-    # destination, not named-host evidence for a generic building
-    _places = set(SYNONYMS) | {v for vs in SYNONYMS.values() for v in vs}
-    out += [t for t in toks if len(t) >= 3 and t not in stop
-            and t not in _places]
-    # distinctive two-word proper phrases inside the host name
-    words = re.findall(r"[A-Z][a-z]+", host)
-    out += [f"{a.lower()} {b.lower()}" for a, b in zip(words, words[1:])
-            if a.lower() not in stop and b.lower() not in stop]
-    return list(dict.fromkeys(out))
-
-def _relevance_terms(f, country):
-    """v15/v22: ONLY subject/host/destination terms. Generic words
-    (university/campus/building/architecture/...) are NOT relevance:
-    they let any brick building pass for Woods Hole in production."""
-    if _is_course_article(f):
-        return ["laptop", "computer", "online learning", "e-learning",
-                "certificate", "artificial intelligence", "programming",
-                "coding", "online course", "headphones"]
-    _q, terms = _topic(f)
-    out = list(terms) + _host_terms(f)
-    if country:
-        out += SYNONYMS.get(country.lower(), [country.lower()])
-    return list(dict.fromkeys(
-        t for t in out if t.lower() not in GENERIC_PHOTO_TERMS))
-
-BAD_PHOTO = re.compile(
-    r"interior|indoors|inside|lobby|hallway|classroom|steamship|ferry|construction|crane|arra project|dockyard|productivity|data visualization|satellite image|earth observation|logo|map|diagram|site plan|floor plan|proposed|parking|blueprint|poster|LCCN|indoor stairs|stairs wall|ranking|infographic|coat of arms|flag of|seal|chart|army|military|"
-    r"backpack|back view|from behind|walking away|street walking|pedestrian|"
-    r"\bCNO\b|visits |visit to|naval|petty officer|\d{6}-[A-Z]-|"
-    r"commuter|school bag|rucksack|schoolbag|students walking|walking to school|"
-    r"concert|band|speech|prime minister|president|minister|ambassador|secretary|deputy|consul|envoy|protest|war|"
-    r"funeral|signing|ceremony|official|summit|conference|addresses|"
-    r"soldier|navy|air force|marines|troops|"
-    r"audience|inauguration|politician|delegation|meeting|lecture hall|"
-    r"group photo|group portrait|group|party|celebration party|crowd|students posing|faculty|professor|board|committee|"
-    r"graduation gown|academic dress|graduate portrait|gown portrait|mortarboard|"
-    r"aerial|panorama|eating|archive|roundabout|"
-    r"historical|vintage|dpla|portrait of|svalbard|\brifle\b|\bgun\b|snow|ski|polar|"
-    r"wdl\d|library of congress|prophecy|painting|engraving|manuscript|etching|\.tiff?$|\b1[0-9]{3}\b|\b19\d\d\b", re.I)
-GOOD_PHOTO = re.compile(
-    r"campus|university|research|laboratory|landmark|architecture|ocean|marine", re.I)
-
-GENERIC_SUBJECT = re.compile(
-    r"\b(building|architecture|skyline|skyscraper|downtown|urban|"
-    r"office building|brick|facade|cityscape|city view|city)\b", re.I)
-PERSON_SUBJECT = re.compile(
-    r"\b(student|woman|man|girl|boy|person|researcher|scientist|"
-    r"young woman|young man)\b", re.I)
-PERSON_FACE = re.compile(
-    r"smil|portrait|looking at camera|face|happy|confident", re.I)
-PERSON_CONTEXT = re.compile(
-    r"campus|university|laboratory|\blab\b|library|marine|ocean|"
-    r"research|classroom|lecture|studying|books|laptop|computer|online", re.I)
-# v16: empty scenery is never a cover. Sunset/beach/sea/sky with no
-# clear subject was the production failure (Woods Hole sunset/coast).
-EMPTY_LANDSCAPE = re.compile(
-    r"sunset|sunrise|beach|seashore|shoreline|coastline|coastal|"
-    r"\bsea\b|ocean view|seascape|sky|clouds?|horizon|landscape|"
-    r"scenery|nature|waterfront|bay view|harbor view|waves", re.I)
-OBJECT_SUBJECT = re.compile(
-    r"certificate|diploma|passport|boarding pass|microscope|laptop|"
-    r"computer|robot|laboratory equipment|telescope|satellite dish", re.I)
-# v21 course gate: subject must BE the learning (student with
-# laptop/computer, online learning, certificate, AI/robot/coding).
-# Building/campus/architecture/office/glass exterior never counts.
-COURSE_SUBJECT = re.compile(
-    r"laptop|computer|online learning|e-?learning|online course|"
-    r"certificate|diploma|artificial intelligence|\bai\b|robot|"
-    r"programming|coding|data science|headphones|webinar|"
-    r"studying online|distance learning", re.I)
-COURSE_GENERIC_BUILDING = re.compile(
-    r"\b(building|architecture|campus|office|glass|facade|exterior|"
-    r"headquarters|skyscraper|skyline|brick|modern building|"
-    r"university building|college building|school building)\b", re.I)
-# v22 UNIVERSAL rule (all article types, all styles, every future
-# post): cover/CTA photo must clearly relate to the opportunity
-# subject, named host, named destination landmark, or a student
-# activity. Generic building/campus/skyline/scenery is rejected
-# unless the named host or a named landmark is in the tags/title.
-GENERIC_SCENE = re.compile(
-    r"\b(building|architecture|campus|skyline|skyscraper|downtown|"
-    r"cityscape|city view|office|glass|facade|exterior|headquarters|"
-    r"brick|modern building|university building|college building|"
-    r"school building|urban|scenery|landscape)\b", re.I)
-STUDENT_ACTIVITY = re.compile(
-    r"studying|reading|writing|laptop|computer|library|laboratory|"
-    r"\blab\b|research|experiment|microscope|presenting|working|"
-    r"internship|training|online learning|certificate|books|"
-    r"classroom learning|lecture notes", re.I)
-LANDMARK_SUBJECT = re.compile(
-    r"temple|tower|castle|palace|shrine|canal|old town|"
-    r"city hall|auditorium|gate|bridge|monument|cathedral|mosque|"
-    r"lighthouse", re.I)
-# v17: dark/moody subjects never cover (sunset pagoda, vessel, buoy)
-DARK_MOODY = re.compile(
-    r"sunset|sunrise|dusk|twilight|night|evening|moody|dark|"
-    r"silhouette|golden hour|vessel|buoy|pagoda|ship|boat|"
-    r"harbor|pier|shadow", re.I)
-BRIGHT_DAYLIGHT = re.compile(
-    r"daylight|sunny|bright|blue sky|smiling|happy|cheerful", re.I)
-
-def _subject_present(tags):
-    """v16: a clear person, object or landmark subject is REQUIRED.
-    Generic building/campus/scenery alone is not a subject."""
-    return bool(_person_good(tags) or OBJECT_SUBJECT.search(tags)
-                or LANDMARK_SUBJECT.search(tags))
-
-def _matched_terms(tags, terms):
-    # Pixabay tags are comma lists: "marine, laboratory" must match
-    # the phrase term "marine laboratory"
-    t = re.sub(r"[^a-z0-9]+", " ", tags.lower())
-    return [term for term in terms
-            if term and term.lower() not in GENERIC_PHOTO_TERMS
-            and re.search(rf"\b{re.escape(term.lower())}\b", t)]
-
-def _person_good(tags):
-    """Fully Scholarships way: one clear person facing camera, smiling,
-    in a campus/lab/destination setting - not a crowd or a back view."""
-    return bool(PERSON_SUBJECT.search(tags) and PERSON_FACE.search(tags)
-                and PERSON_CONTEXT.search(tags)
-                and not re.search(r"group|crowd|party|backpack|back view",
-                                  tags, re.I))
-
-def _student_activity(tags):
-    """Person actually doing the opportunity activity (studying, lab,
-    laptop, library, research, internship work) - a smiling portrait
-    on a generic campus is NOT by itself related to the opportunity."""
-    return bool(PERSON_SUBJECT.search(tags)
-                and STUDENT_ACTIVITY.search(tags)
-                and not re.search(r"group|crowd|party|backpack|back view",
-                                  tags, re.I))
-
-def _named_host_or_landmark(tags, terms, host_terms=(), named_terms=()):
-    """Exception to the generic-scene ban: the NAMED host, a NAMED
-    landmark (landmark subject + specific destination/topic term),
-    or a multiword proper place/host phrase from the searches
-    (Tokyo Tower, Education City, Seoul National University).
-    A country/city word alone never qualifies."""
-    if _matched_terms(tags, host_terms):
-        return True
-    specific = [m for m in _matched_terms(tags, terms)
-                if m.lower() not in BROAD_PLACE_TERMS]
-    if LANDMARK_SUBJECT.search(tags) and specific:
-        return True
-    multi = [t for t in named_terms if " " in t.strip()]
-    return bool(_matched_terms(tags, multi))
-
-def _photo_reject_reason(tags, terms=(), course=False, host_terms=(),
-                         named_terms=()):
-    """v15 Pixabay gate. Returns a reason string, or None to accept.
-    A hit must name the topic/host/destination in its tags/title.
-    Generic building/skyline/city is rejected unless a specific
-    destination city/landmark/topic term is named in the tags."""
-    if BAD_PHOTO.search(tags):
-        return "bad-photo tag"
-    if DARK_MOODY.search(tags):
-        return "dark/moody/vessel/buoy/pagoda subject"
-    if EMPTY_LANDSCAPE.search(tags) and not _subject_present(tags):
-        return "empty landscape/sunset/beach/sea/sky, no subject"
-    if course:
-        # v21: generic glass building/campus/office exterior is the
-        # exact production failure - reject unless the learning
-        # subject itself (student+laptop/computer/online/certificate/
-        # AI) is named in the tags/title.
-        if not COURSE_SUBJECT.search(tags):
-            if COURSE_GENERIC_BUILDING.search(tags):
-                return ("course article: generic building/campus/office "
-                        "exterior, no student/laptop/AI subject")
-            return ("course article: no student laptop/computer/online "
-                    "learning/certificate/AI subject")
-        if COURSE_GENERIC_BUILDING.search(tags) and not (
-                PERSON_SUBJECT.search(tags)
-                and re.search(r"laptop|computer|certificate", tags, re.I)):
-            return ("course article: generic building/campus/office "
-                    "exterior, no student/laptop/AI subject")
-    if not _subject_present(tags) and not _student_activity(tags) \
-            and not _named_host_or_landmark(tags, terms, host_terms,
-                                            named_terms):
-        return "no clear person/object/landmark subject"
-    matched = _matched_terms(tags, terms)
-    specific = [m for m in matched if m.lower() not in BROAD_PLACE_TERMS]
-    activity = _student_activity(tags)
-    # v22 universal: generic building/campus/skyline/scenery rejected
-    # for EVERY article type unless named host/landmark is in tags,
-    # or a student activity is the real subject (building = backdrop).
-    if GENERIC_SCENE.search(tags) and not activity and not \
-            _named_host_or_landmark(tags, terms, host_terms, named_terms):
-        return ("generic building/campus/skyline/scenery, named "
-                "host/landmark not in tags (all article types)")
-    if not specific and not activity:
-        return ("no subject/host/destination term or student "
-                "activity in tags")
+def _g_card(x,y,w,h,fill="#fffdf6",r=34,stroke="rgba(22,19,14,.12)"):
+    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{fill}" stroke="{stroke}" stroke-width="3"/>'
+def _g_chip(cx,cy,label="AI"):
+    pins="".join(f'<path d="M{cx-58+i*29} {cy-78}v-28M{cx-58+i*29} {cy+78}v28M{cx-78} {cy-58+i*29}h-28M{cx+78} {cy-58+i*29}h28" stroke="__ACCENT__" stroke-width="9" stroke-linecap="round"/>' for i in range(5))
+    return pins+f'<rect x="{cx-78}" y="{cy-78}" width="156" height="156" rx="34" fill="__ACCENT__"/><rect x="{cx-52}" y="{cy-52}" width="104" height="104" rx="24" fill="#f7f1e3"/><text x="{cx}" y="{cy+24}" text-anchor="middle" font-family="Inter,sans-serif" font-size="62" font-weight="900" fill="__ACCENT__">{label}</text>'
+def _g_laptop(x,y,scale=1):
+    return f"""<g transform="translate({x} {y}) scale({scale})">
+    <rect x="0" y="0" width="330" height="225" rx="24" fill="#16130e"/>
+    <rect x="18" y="18" width="294" height="189" rx="14" fill="#eef3fb"/>
+    <path d="M55 165 L120 105 L175 135 L255 62" fill="none" stroke="__ACCENT__" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="120" cy="105" r="14" fill="#ffd23f"/><circle cx="255" cy="62" r="16" fill="#ffd23f"/>
+    <path d="M-28 248h386l28 34H-56z" fill="#2a251c"/><rect x="128" y="252" width="74" height="12" rx="6" fill="#f7f1e3" opacity=".65"/></g>"""
+def _g_certificate(x,y,scale=1):
+    return f"""<g transform="translate({x} {y}) rotate(-5) scale({scale})">
+    <rect width="300" height="215" rx="18" fill="#fffdf4" stroke="#c9a86a" stroke-width="6"/>
+    <rect x="22" y="22" width="256" height="171" rx="10" fill="none" stroke="#e7d9b8" stroke-width="4"/>
+    <circle cx="150" cy="76" r="34" fill="#ffd23f"/><path d="M132 76l13 13 25-28" fill="none" stroke="#16130e" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M62 138h176M92 166h116" stroke="__ACCENT__" stroke-width="10" stroke-linecap="round"/>
+    <path d="M238 150l16 48 18-18 18 18 14-48" fill="__ACCENT__"/></g>"""
+def _g_passport(x,y,country=""):
+    flag=flag_html(country) if country else ""
+    # flag_html returns HTML span; extract inner svg shapes for nesting
+    inner=""
+    m=re.search(r'<svg[^>]*>(.*)</svg>',flag,re.S)
+    if m: inner=m.group(1)
+    flag_svg=f'<g transform="translate({x+72} {y+58}) scale(1.05)"><clipPath id="flagclip"><circle cx="60" cy="40" r="38"/></clipPath><g clip-path="url(#flagclip)">{inner}</g><circle cx="60" cy="40" r="38" fill="none" stroke="#fff" stroke-width="6"/></g>' if inner else f'<circle cx="{x+135}" cy="{y+100}" r="42" fill="#ffd23f"/><path d="M{x+93} {y+100}h84M{x+135} {y+58}c28 28 28 56 0 84M{x+135} {y+58}c-28 28-28 56 0 84" fill="none" stroke="__ACCENT__" stroke-width="6"/>'
+    return f"""<g transform="rotate(-6 {x+135} {y+175})"><rect x="{x}" y="{y}" width="270" height="355" rx="28" fill="__ACCENT__"/>
+    <rect x="{x+22}" y="{y+22}" width="226" height="311" rx="20" fill="none" stroke="#f7f1e3" stroke-width="4" opacity=".75"/>
+    {flag_svg}<path d="M{x+58} {y+205}h154M{x+82} {y+240}h106" stroke="#f7f1e3" stroke-width="11" stroke-linecap="round"/>
+    <text x="{x+135}" y="{y+305}" text-anchor="middle" font-family="Inter,sans-serif" font-size="27" font-weight="900" letter-spacing="4" fill="#f7f1e3">PASSPORT</text></g>"""
+def _g_plane(x,y,scale=1):
+    return f'<g transform="translate({x} {y}) scale({scale})"><path d="M10 95 L250 10 L165 190 L125 120 Z" fill="#ffd23f" stroke="#16130e" stroke-width="7" stroke-linejoin="round"/><path d="M125 120 L250 10" stroke="#16130e" stroke-width="7"/><path d="M-35 145c55 35 120 38 185 8" fill="none" stroke="__ACCENT__" stroke-width="8" stroke-dasharray="3 18" stroke-linecap="round"/></g>'
+def _g_flask(cx,cy,scale=1):
+    return f"""<g transform="translate({cx} {cy}) scale({scale})">
+    <path d="M-42-170h84M-28-170v92l-82 150c-14 27 5 58 35 58h150c30 0 49-31 35-58l-82-150v-92" fill="#eef3fb" stroke="#16130e" stroke-width="10" stroke-linejoin="round"/>
+    <path d="M-78 38h156l32 58c8 16-4 34-22 34H-88c-18 0-30-18-22-34z" fill="__ACCENT__" opacity=".88"/>
+    <circle cx="-38" cy="78" r="15" fill="#ffd23f"/><circle cx="28" cy="98" r="11" fill="#fff"/><circle cx="52" cy="58" r="8" fill="#fff"/>
+    <ellipse cx="0" cy="-20" rx="150" ry="48" fill="none" stroke="#ffd23f" stroke-width="8" transform="rotate(-18)"/>
+    <circle cx="142" cy="-62" r="17" fill="#ffd23f" stroke="#16130e" stroke-width="6"/></g>"""
+def _g_cap(x,y,scale=1):
+    return f'<g transform="translate({x} {y}) scale({scale})"><path d="M0 70 L170 0 L340 70 L170 140Z" fill="#16130e"/><path d="M82 105v72c0 34 176 34 176 0v-72l-88 38z" fill="__ACCENT__"/><path d="M340 70v105" stroke="#ffd23f" stroke-width="12" stroke-linecap="round"/><circle cx="340" cy="190" r="18" fill="#ffd23f"/></g>'
+def _g_columns(x,y,scale=1):
+    cols="".join(f'<rect x="{x+35+i*62}" y="{y+92}" width="34" height="150" rx="8" fill="#fffdf6" stroke="rgba(22,19,14,.16)" stroke-width="3"/>' for i in range(4))
+    return f'<path d="M{x} {y+82} L{x+150} {y} L{x+300} {y+82}Z" fill="__ACCENT__"/><rect x="{x+12}" y="{y+82}" width="276" height="24" rx="8" fill="#16130e"/>{cols}<rect x="{x}" y="{y+248}" width="300" height="26" rx="9" fill="#16130e"/>'
+def _g_icon(kind):
+    # central motif per kind, canvas 460x520
+    if kind=="ai-course":
+        return _g_laptop(52,238,.92)+_g_chip(318,150,"AI")+_g_certificate(205,318,.62)
+    if kind=="course":
+        return _g_laptop(45,250,.95)+_g_certificate(150,72,.82)
+    if kind in ("lab","internship"):
+        return _g_flask(215,285,1.05)+_g_card(292,72,118,150,"#fffdf6",24)+'<path d="M322 105h58M322 140h58M322 175h38" stroke="__ACCENT__" stroke-width="11" stroke-linecap="round"/><circle cx="351" cy="205" r="0" fill="none"/>'
+    if kind=="medical":
+        return _g_card(92,92,276,330,"#fffdf6",42)+'<path d="M230 150v190M135 245h190" stroke="__ACCENT__" stroke-width="58" stroke-linecap="round"/><path d="M105 382h62l28-48 42 82 30-34h88" fill="none" stroke="#ffd23f" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>'
+    if kind=="space":
+        return '<circle cx="330" cy="390" r="76" fill="__ACCENT__"/><ellipse cx="330" cy="390" rx="132" ry="34" fill="none" stroke="#ffd23f" stroke-width="12" transform="rotate(-16 330 390)"/><path d="M205 82c72 42 92 128 58 225l-92-24c-12-82 2-150 34-201z" fill="#fffdf6" stroke="#16130e" stroke-width="8"/><circle cx="205" cy="175" r="34" fill="#eef3fb" stroke="__ACCENT__" stroke-width="10"/><path d="M172 282l-62 82 92-28M263 307l58 58-86-6" fill="#ffd23f" stroke="#16130e" stroke-width="7" stroke-linejoin="round"/>'
+    if kind=="engineering":
+        return _g_chip(190,205,"</>")+'<circle cx="345" cy="365" r="82" fill="none" stroke="__ACCENT__" stroke-width="34" stroke-dasharray="34 24"/><circle cx="345" cy="365" r="34" fill="#ffd23f" stroke="#16130e" stroke-width="7"/>'
+    if kind=="business":
+        return _g_card(58,92,344,300,"#fffdf6",34)+'<path d="M105 330V245M175 330V195M245 330V155M315 330V118" stroke="__ACCENT__" stroke-width="42" stroke-linecap="round"/><path d="M92 255l78-62 70 28 92-92" fill="none" stroke="#ffd23f" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><circle cx="350" cy="405" r="58" fill="#ffd23f" stroke="#16130e" stroke-width="7"/><text x="350" y="428" text-anchor="middle" font-family="Inter,sans-serif" font-size="62" font-weight="900" fill="#16130e">$</text>'
+    if kind=="law":
+        return '<path d="M230 82v330M120 412h220M82 150h296" stroke="#16130e" stroke-width="13" stroke-linecap="round"/><circle cx="230" cy="82" r="24" fill="#ffd23f" stroke="#16130e" stroke-width="7"/><path d="M105 150l-58 118h116zM355 150l-58 118h116z" fill="none" stroke="__ACCENT__" stroke-width="10" stroke-linejoin="round"/><path d="M38 268a67 34 0 0 0 134 0M288 268a67 34 0 0 0 134 0" fill="__ACCENT__"/>'
+    if kind=="climate":
+        return '<circle cx="128" cy="132" r="62" fill="#ffd23f"/><path d="M230 430V205M230 205l-88-62M230 205l96-48M230 205l-8 108" stroke="#16130e" stroke-width="15" stroke-linecap="round"/><path d="M285 390c82-18 112-82 104-160-78 8-132 52-140 126 42-48 78-76 118-92-44 34-78 76-98 128z" fill="__ACCENT__"/>'
     return None
 
-def photo_relevance_reason(f, country, title):
-    """Public QA wrapper (v22): same gate the fetchers use, for the
-    chosen cover/CTA photo title/tags of ANY style/article type."""
-    if not title:
-        return None  # no photo chosen: decor-only, nothing to reject
-    queries = _photo_queries(f, country)
-    terms = list(dict.fromkeys(_relevance_terms(f, country)
-                               + _query_place_terms(queries)))
-    return _photo_reject_reason(title, terms, _is_course_article(f),
-                                _host_terms(f),
-                                _query_place_terms(queries))
-
-def _photo_score(title, w, h, terms=(), course=False, host_terms=(),
-                 named_terms=()):
-    score = 0
-    t = title.lower()
-    for term in _matched_terms(title, terms):
-        if term.lower() in BROAD_PLACE_TERMS:
-            score += 1  # broad country alone is almost no evidence
-        else:
-            score += 18 if " " in term else 10  # host/topic phrase wins
-    if course:
-        if COURSE_SUBJECT.search(title):
-            score += 30  # v21 learning subject is the relevance
-        if PERSON_SUBJECT.search(title) and re.search(
-                r"laptop|computer|online|certificate", title, re.I):
-            score += 20  # student actually learning beats object alone
-        if COURSE_GENERIC_BUILDING.search(title):
-            score -= 40  # generic building never wins a course cover
-    if _person_good(title):
-        score += 35  # v19 student/person beats place, reference style
-    if BRIGHT_DAYLIGHT.search(title):
-        score += 10  # v17 bright daylight subject wins
-    if re.search(r"temple|pagoda|tower|castle|shrine|canal|old town|"
-                 r"marine|ocean", t):
-        score += 3  # place/landmark only fallback (v19)
-    if GENERIC_SCENE.search(t):
-        # v22: generic scene never wins any article type; only a
-        # named host/landmark or student activity softens it
-        score -= 5 if (_student_activity(title) or
-                       _named_host_or_landmark(title, terms, host_terms,
-                                               named_terms)) else 40
-    if re.search(r"street|walking|backpack|pose", t):
-        score -= 12
-    if re.search(r"group|party|crowd|celebrat", t):
-        score -= 8
-    if h >= w * 0.85:
-        score += 2
-    return score
-
-def _query_place_terms(queries):
-    """Proper-noun place/landmark terms from the searches themselves
-    (Kyoto, Tokyo Tower, Woods Hole, Cape Cod) count as specific
-    destination evidence when they appear in a hit's tags."""
-    out = []
-    for q in queries:
-        for m in re.finditer(r"\b([A-Z][a-z]+(?: [A-Z][a-z]+)+|[A-Z][a-z]{3,})\b", q):
-            term = m.group(1).lower()
-            if term not in GENERIC_PHOTO_TERMS \
-                    and term not in ("university", "campus", "european"):
-                out.append(term)
-    return list(dict.fromkeys(out))
-
-def _pixabay_photos(queries, country="", seed="", terms=(), course=False,
-                    host_terms=()):
-    """Pixabay free API (automation allowed). Key comes only from the
-    PIXABAY_API_KEY environment secret; without it this returns None and
-    the existing Openverse/Commons fallbacks run unchanged.
-
-    Variety fix: the single highest-scoring hit is the same graduate
-    portrait for almost every article, so we collect eligible hits
-    across many varied searches (per_page=50), keep one photo per
-    photographer, take the top 15 by score, then pick deterministically
-    by SHA256(article URL + title). Same article always gets the same
-    photo; a different article gets a different person/photo."""
-    key = os.environ.get("PIXABAY_API_KEY", "").strip()
-    if not key:
-        return []
-    # v15: topic/destination queries + clear-person variants. The
-    # relevance gate below decides; a person search can never smuggle
-    # in a generic photo, its tags must still name topic/destination.
-    searches = list(queries)
-    if course:
-        searches += ["student laptop smiling online learning",
-                     "young student computer certificate smiling"]
-    elif queries:
-        searches += [f"{queries[0]} scientist smiling",
-                     f"{queries[0]} student smiling"]
-    if country and not course:
-        searches.append(f"student smiling university campus {country}")
-    named_terms = _query_place_terms(queries)
-    terms = list(dict.fromkeys(list(terms) + named_terms))
-    seen, cands = set(), []
-    rejected, reject_samples = {}, []
-    for idx, search in enumerate(dict.fromkeys(searches)):
-        params = urllib.parse.urlencode({
-            "key": key, "q": search[:100], "image_type": "photo",
-            "safesearch": "true", "per_page": 50, "order": "popular",
-            "min_width": 900})
-        try:
-            data = _get_json(f"https://pixabay.com/api/?{params}")
-        except Exception as exc:
-            print(f"pixabay search failed: {exc}")
-            continue
-        for hit in data.get("hits", []):
-            tags = hit.get("tags", "")
-            url = hit.get("largeImageURL") or hit.get("webformatURL")
-            hid = hit.get("id") or url
-            if not url or hid in seen:
-                continue
-            seen.add(hid)
-            w = hit.get("imageWidth") or hit.get("webformatWidth") or 0
-            h = hit.get("imageHeight") or hit.get("webformatHeight") or 0
-            reason = _photo_reject_reason(tags, terms, course, host_terms,
-                                          named_terms)
-            score = _photo_score(tags, w, h, terms, course, host_terms,
-                                 named_terms)
-            if not reason and (w < 900 or h < 600):
-                reason = "too small"
-            if not reason and score < 10:
-                reason = f"low relevance score {score}"
-            if reason:
-                rejected[reason] = rejected.get(reason, 0) + 1
-                if len(reject_samples) < 6 and "bad-photo" not in reason:
-                    reject_samples.append(f"{reason}: {tags[:90]}")
-                continue
-            cands.append({"id": hid, "url": url, "source": "Pixabay",
-                          "license": "Pixabay Content License",
-                          "creator": hit.get("user") or "",
-                          "landing": hit.get("pageURL") or "",
-                          "title": tags, "_score": score})
-    if rejected:
-        print("pixabay rejected: " + ", ".join(
-            f"{r}={n}" for r, n in sorted(rejected.items())))
-        for sample in reject_samples:
-            print(f"pixabay reject sample: {sample}")
-    if not cands:
-        print("pixabay: no relevant hit, falling through to "
-              "Openverse/Commons host search (never generic)")
-        return []
-    # one photo per photographer so the pool is different people,
-    # not five shots of the same person
-    cands.sort(key=lambda c: (-c["_score"],
-                              c["id"] if isinstance(c["id"], int) else 10**12))
-    pool, creators = [], set()
-    for cand in cands:
-        creator = cand["creator"].lower()
-        if creator and creator in creators:
-            continue
-        creators.add(creator)
-        pool.append(cand)
-        if len(pool) >= 15:
-            break
-    seed_text = (seed or country or "insurab").strip().lower()
-    pick = int(hashlib.sha256(seed_text.encode()).hexdigest(), 16) % len(pool)
-    # second, different photo for the CTA: another pool slot (pool is
-    # one-per-photographer, so a different person/destination angle)
-    picks = [pick]
-    if len(pool) > 1:
-        offset = 1 + int(hashlib.sha256((seed_text + "|cta").encode())
-                         .hexdigest(), 16) % (len(pool) - 1)
-        picks.append((pick + offset) % len(pool))
-    out = []
-    for pk in picks:
-        cand = dict(pool[pk]); cand.pop("_score", None); out.append(cand)
-        print(f"pixabay pool={len(pool)} pick={pk} id={cand['id']} "
-              f"tags={cand['title']}")
-    return out
-
-
-def _pixabay_photo(queries, country="", seed=""):
-    photos = _pixabay_photos(queries, country, seed)
-    return photos[0] if photos else None
-
-
-def _openverse_photos(queries, terms=(), course=False, host_terms=()):
-    """One search attempt only: anonymous quota is tiny (10/day/IP)."""
-    q = urllib.parse.quote(queries[0])
-    url = (f"https://api.openverse.org/v1/images/?q={q}"
-           "&license=cc0,by&filter_dead=false&page_size=10"
-           "&fields=title,url,foreign_landing_url,license,license_version,"
-           "creator,width,height")
-    data = _get_json(url)
-    named_terms = _query_place_terms(queries)
-    terms = list(dict.fromkeys(list(terms) + named_terms))
-    results = [r for r in data.get("results", [])
-               if not _photo_reject_reason(r.get("title", ""), terms, course,
-                                           host_terms, named_terms)
-               and _photo_score(r.get("title", ""), r.get("width") or 0,
-                                r.get("height") or 0, terms, course,
-                                host_terms, named_terms) >= 10]
-    results.sort(key=lambda r: -_photo_score(r.get("title", ""),
-                                             r.get("width") or 0,
-                                             r.get("height") or 0, terms, course,
-                                             host_terms, named_terms))
-    out = []
-    for r in results:
-        if (r.get("width") or 0) >= 900 and (r.get("height") or 0) >= 600:
-            lic = (r.get("license") or "").upper()
-            ver = r.get("license_version") or ""
-            out.append({"id": r.get("foreign_landing_url") or r["url"],
-                        "url": r["url"], "source": "Openverse",
-                        "license": f"CC {lic} {ver}".strip() if lic != "CC0" else "CC0",
-                        "creator": r.get("creator") or "",
-                        "landing": r.get("foreign_landing_url") or "",
-                        "title": r.get("title") or ""})
-            if len(out) >= 2:
-                break
-    return out
-
-
-def _openverse_photo(queries):
-    photos = _openverse_photos(queries)
-    return photos[0] if photos else None
-
-
-SYNONYMS = {"japan": ["japan", "tokyo", "kyoto", "fuji", "osaka", "nara", "hiroshima"],
-            "korea": ["korea", "korean", "seoul"], "south korea": ["korea", "korean", "seoul"],
-            "qatar": ["qatar", "doha", "education city"],
-            "europe": ["bruges", "erasmus", "vilnius", "tartu", "college of europe", "european parliament"],
-            "usa": ["usa", "america", "united states"], "uk": ["london", "britain", "england"],
-            "uae": ["dubai", "abu dhabi", "emirates"]}
-
-def _commons_photos(queries, country="", terms=(), course=False,
-                    host_terms=()):
-    """Wikimedia Commons fallback, CC0 / CC BY only (no SA/NC/ND).
-
-    Collects candidates across all queries and picks the most
-    student-like (graduation/young/smiling), never officials/ceremonies.
-    """
-    _generic = {"university","campus","laboratory","research","landmark",
-                "architecture","building"}
-    _syn = SYNONYMS.get(country.lower(), [country.lower()]) if country else []
-    _topic_terms = [t for t in terms if t not in _generic and t not in _syn]
-    if course:
-        _topic_terms = list(terms)
-    # topic present (Woods Hole/ocean): country word alone ("USA" in a
-    # Princeton title) is NOT destination relevance
-    words = _topic_terms if _topic_terms else _syn
-    named_terms = _query_place_terms(queries)
-    terms = list(dict.fromkeys(list(terms) + named_terms))
-    all_cands, seen = [], set()
-    for query in queries:
-        q = urllib.parse.quote(query + " filetype:bitmap")
-        url = ("https://commons.wikimedia.org/w/api.php?action=query&format=json"
-               f"&generator=search&gsrsearch={q}&gsrnamespace=6&gsrlimit=20"
-               "&prop=imageinfo&iiprop=url%7Csize%7Cextmetadata&iiurlwidth=1280")
-        try:
-            data = _get_json(url)
-        except Exception:
-            continue
-        for p in (data.get("query", {}).get("pages", {}) or {}).values():
-            ii = (p.get("imageinfo") or [{}])[0]
-            em = ii.get("extmetadata", {}) or {}
-            lic = clean((em.get("LicenseShortName") or {}).get("value", ""))
-            if not (lic == "CC0" or lic == "Public domain"
-                    or re.fullmatch(r"CC BY( \d\.\d)?", lic)):
-                continue
-            title = p.get("title", "")
-            desc0 = clean((em.get("ImageDescription") or {}).get("value", ""))
-            artist0 = clean((em.get("Artist") or {}).get("value", ""))
-            if title in seen or BAD_PHOTO.search(title) or DARK_MOODY.search(title) or BAD_PHOTO.search(desc0[:400]) or not _subject_present(title) or _photo_reject_reason(title, terms, course, host_terms, named_terms) or (EMPTY_LANDSCAPE.search(title) and not _subject_present(title)) or re.search(
-                    r"army|soldier|military|minister|president|politician|"
-                    r"signing ceremony|official visit",
-                    desc0[:300] + " " + artist0, re.I):
-                continue
-            if (ii.get("width") or 0) < 800 or (ii.get("height") or 0) < 520:
-                continue
-            seen.add(title)
-            artist = clean((em.get("Artist") or {}).get("value", ""))
-            score = _photo_score(title, ii["width"], ii["height"], terms, course,
-                                 host_terms, named_terms)
-            desc = clean((em.get("ImageDescription") or {}).get("value", ""))
-            # v13: match on TITLE, not description - a generic campus
-            # photo whose description mentions a lab is not destination
-            country_match = bool(words) and any(
-                w in title.lower() for w in words)
-            if country_match:
-                score += 4
-                if _named_host_or_landmark(title, terms, host_terms,
-                                           named_terms):
-                    score += 6  # named host/landmark only, never generic
-            if country.lower() == "europe" and "dubai" in title.lower():
-                continue
-            all_cands.append({"url": ii.get("thumburl") or ii.get("url"),
-                              "source": "Wikimedia Commons", "license": lic,
-                              "creator": artist[:80],
-                              "landing": ii.get("descriptionurl", ""),
-                              "title": title.replace("File:", ""),
-                              "_score": score, "_cm": country_match})
-        # v13: collect every query so a clean landmark/exterior from a
-        # later query can beat an interior/clutter hit from the first
-    if not all_cands:
-        return []
-    # relevant country photo beats a generic student photo; a weak
-    # generic photo is worse than the article featured image fallback
-    all_cands.sort(key=lambda c: (not c["_cm"], -c["_score"]))
-    best = all_cands[0]
-    if (words and not best["_cm"]) or best["_score"] < 10:
-        print(f"commons photo rejected (score={best['_score']} cm={best['_cm']}): {best['title']}")
-        return []
-    out, creators = [], set()
-    for cand in all_cands:
-        if words and not cand["_cm"]:
-            continue
-        creator = (cand.get("creator") or "").lower()
-        if creator and creator in creators:
-            continue
-        creators.add(creator)
-        cand = dict(cand)
-        print(f"commons photo score={cand['_score']} cm={cand['_cm']} "
-              f"title={cand['title']}")
-        cand["id"] = cand["landing"] or cand["title"]
-        cand.pop("_score", None); cand.pop("_cm", None)
-        out.append(cand)
-        if len(out) >= 2:
-            break
-    return out
-
-
-def _commons_photo(queries, country=""):
-    photos = _commons_photos(queries, country)
-    return photos[0] if photos else None
-
-
-def download_image(url, dest, min_w=700):
-    if not url:
-        return None
-    try:
-        ua = API_UA if "wikimedia.org" in url else UA
-        data = None
-        for attempt in range(3):
-            try:
-                req = urllib.request.Request(url, headers={"User-Agent": ua})
-                data = urllib.request.urlopen(req, timeout=30).read()
-                break
-            except Exception:
-                if attempt == 2:
-                    raise
-                import time; time.sleep(4 * (attempt + 1))
-        raw = dest + ".raw"
-        with open(raw, "wb") as fh:
-            fh.write(data)
-        from PIL import Image
-        im = Image.open(raw).convert("RGB")
-        os.remove(raw)
-        if im.width < min_w:
-            return None
-        im.save(dest, quality=90)
-        return dest
-    except Exception as exc:
-        print(f"image download failed: {exc}")
-        return None
-
-
-def fetch_real_photos(f, country, outdir, url=""):
-    """Returns [(path, credit), ...] - cover photo first, then a SECOND
-    different photo for the CTA (different id/person/angle). Falls back
-    through Pixabay -> Openverse -> Commons; a finder with only one
-    usable photo still returns it and the next finder is tried for #2."""
-    queries = _photo_queries(f, country)
-    terms = _relevance_terms(f, country)
-    course = _is_course_article(f)
-    host_terms = _host_terms(f)
-    print("photo rule v22 (all types): subject/host/destination/"
-          "student activity only; generic building/campus/skyline/"
-          "scenery rejected unless named host/landmark")
-    if course:
-        print("course article: photo must be student/laptop/computer/"
-              "online/certificate/AI, generic building rejected")
-    seed = (url or f.get("ArticleUrl", "")) + "|" + f.get("Title", "")
-    found = []
-    for finder in (_pixabay_photos, _openverse_photos, _commons_photos):
-        if len(found) >= 2:
-            break
-        try:
-            if finder is _pixabay_photos:
-                credits = finder(queries, country, seed, terms, course, host_terms)
-            elif finder is _openverse_photos:
-                credits = finder(queries, terms, course, host_terms)
-            else:
-                credits = finder(queries, country, terms, course, host_terms)
-        except Exception as exc:
-            print(f"photo search {finder.__name__} failed: {exc}")
-            credits = []
-        for credit in credits or []:
-            if len(found) >= 2:
-                break
-            cid = credit.get("id") or credit.get("landing") or credit["url"]
-            if any(cid == (c.get("id") or c.get("landing") or c["url"])
-                   for _p, c in found):
-                continue
-            name = "photo.jpg" if not found else "photo-2.jpg"
-            path = download_image(credit["url"], os.path.join(outdir, name))
-            if path:
-                print(f"photo{len(found)+1}: {credit['source']} "
-                      f"{credit['license']} {credit['title']} by "
-                      f"{credit['creator']} {credit['landing']}")
-                found.append((path, credit))
-    return found
-
-
-def fetch_real_photo(f, country, outdir, url=""):
-    photos = fetch_real_photos(f, country, outdir, url)
-    return photos[0] if photos else (None, None)
-
-
-# ---------- photo treatment v10 (reference style, side rotates) ----------
-# Cover/CTA: photo 45% of 1080 = 486px, full-height 1350, on the left
-# OR right (rotates per article); inner edge alpha-faded into the
-# background, no card/arch/border. CTA photo is a different image on
-# the opposite side from the cover.
-PHOTO_W, PHOTO_H = 500, 680  # v17 canvas; visible oval subject ~380x520
-
-def _crop_cover(im, w, h, focus_y=0.38, focus_x=0.5):
-    scale = max(w / im.width, h / im.height)
-    im = im.resize((int(im.width * scale) + 1, int(im.height * scale) + 1))
-    x = int((im.width - w) * focus_x)
-    y = int((im.height - h) * focus_y)
-    return im.crop((x, y, x + w, y + h))
-
-
-def _edge_fade_alpha(w, h, side="right", fade_frac=0.38, peak=255,
-                     bottom_fade=0.0):
-    """Photo on `side`: transparent at its inner edge, fully clear
-    after fade_frac, so it melts into the background but the subject
-    stays clear. Optional bottom fade for inner strips."""
-    from PIL import Image, ImageFilter
-    sw, sh = 200, 200
-    alpha = Image.new("L", (sw, sh), 0)
-    px = alpha.load()
-    for y in range(sh):
-        fy = 1.0
-        if bottom_fade:
-            fy = min(1.0, max(0.0, (1.0 - y / sh) / bottom_fade))
-        for x in range(sw):
-            # distance from the inner (text-side) edge, 0..1
-            d = x / sw if side == "right" else 1.0 - x / sw
-            fx = min(1.0, d / fade_frac) ** 1.5
-            px[x, y] = int(peak * fx * fy)
-    return alpha.resize((w, h)).filter(ImageFilter.GaussianBlur(5))
-
-
-def _left_fade_alpha(w, h, fade_frac=0.38, peak=255, bottom_fade=0.0):
-    return _edge_fade_alpha(w, h, "right", fade_frac, peak, bottom_fade)
-
-
-def _ellipse_fade_alpha(w, h, side="right"):
-    """v17 professional blend: radial/elliptical mask, alpha 0 at
-    EVERY edge (no rectangle edge anywhere), subject clear centre."""
-    from PIL import Image, ImageFilter
-    sw, sh = 250, 340
-    alpha = Image.new("L", (sw, sh), 0)
-    px = alpha.load()
-    cx = 0.58 if side == "right" else 0.42
-    cy, rx, ry = 0.52, 0.60, 0.60
-    for y in range(sh):
-        for x in range(sw):
-            d = (((x / sw - cx) / rx) ** 2 +
-                 ((y / sh - cy) / ry) ** 2) ** 0.5
-            t = min(1.0, max(0.0, (1.0 - d) / 0.45))
-            # hard guarantee: alpha 0 at every border, fade inward
-            e = min(x / (0.16 * sw), (sw - 1 - x) / (0.16 * sw),
-                    y / (0.14 * sh), (sh - 1 - y) / (0.14 * sh), 1.0)
-            t = min(t, max(0.0, e))
-            px[x, y] = int(255 * t * t * (3 - 2 * t))  # smoothstep
-    return alpha.resize((w, h)).filter(ImageFilter.GaussianBlur(6))
-
-
-def treat_hero(src, outdir, name, side):
-    from PIL import Image, ImageEnhance, ImageStat
-    im = Image.open(src).convert("RGB")
-    base = _crop_cover(im, PHOTO_W, PHOTO_H, focus_y=0.35,
-                       focus_x=0.62 if side == "right" else 0.38)
-    # v17 bright/clear: lift dark photos toward daylight mean
-    mean = ImageStat.Stat(base.convert("L")).mean[0]
-    lift = min(1.35, max(1.0, 155.0 / max(mean, 1)))
-    base = ImageEnhance.Brightness(base).enhance(lift)
-    base = ImageEnhance.Color(base).enhance(1.06)
-    base = ImageEnhance.Contrast(base).enhance(1.02)
-    base.putalpha(_ellipse_fade_alpha(PHOTO_W, PHOTO_H, side))
-    out = os.path.join(outdir, name)
-    base.save(out)
-    return out
-
-
-def treat_inner(src, outdir, side):
-    from PIL import Image, ImageEnhance
-    im = Image.open(src).convert("RGB")
-    base = _crop_cover(im, 430, 320, focus_y=0.35,
-                       focus_x=0.62 if side == "right" else 0.38)
-    base = ImageEnhance.Color(base).enhance(0.6)
-    base.putalpha(_edge_fade_alpha(430, 320, side, fade_frac=0.45,
-                                   peak=190, bottom_fade=0.45))
-    out = os.path.join(outdir, "photo-inner.png")
-    base.save(out)
-    return out
-
-
-def treat_photo(src, outdir, accent, variant, side="right"):
-    """Back-compat: (cover, cta, inner) from one source. Production
-    uses treat_hero per photo so cover and CTA differ."""
-    return (treat_hero(src, outdir, "photo-cover.png", side),
-            treat_hero(src, outdir, "photo-cta.png",
-                       "left" if side == "right" else "right"),
-            treat_inner(src, outdir, side))
-
+def designed_graphic_html(kind, side="right", country="", cta=False, label=""):
+    """Professional inline SVG only. No people, no stock/building photo."""
+    labels={"ai-course":"AI + CERTIFICATE","course":"ONLINE COURSE","lab":"RESEARCH LAB","internship":"INTERNSHIP","medical":"HEALTH","space":"SPACE","engineering":"ENGINEERING","business":"BUSINESS","law":"LAW + POLICY","climate":"CLIMATE","scholarship":"STUDY ABROAD","opportunity":"OPPORTUNITY"}
+    motif=_g_icon(kind)
+    if motif is None:  # scholarship / opportunity: passport, plane, cap/columns
+        motif=(_g_passport(38,92,country)+_g_plane(238,58,.78)+_g_cap(150,372,.72)) if not cta else (_g_columns(72,118,.95)+_g_plane(210,330,.82)+_g_cap(42,58,.62))
+    elif cta:
+        motif=motif+'<g transform="translate(318 382)"><circle r="58" fill="#ffd23f" stroke="#16130e" stroke-width="7"/><path d="M-28 2l20 20 38-42" fill="none" stroke="#16130e" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/></g>'
+    chip_label=esc(label or labels.get(kind,"OPPORTUNITY"))
+    return f"""<div class="designed-graphic graphic-{side}" data-graphic="{esc(kind)}" aria-hidden="true">
+    <svg viewBox="0 0 460 520" role="img" aria-label="Designed {esc(kind)} graphic">
+    <circle cx="232" cy="262" r="205" fill="__ACCENT__" opacity=".13"/>
+    <circle cx="232" cy="262" r="205" fill="none" stroke="__ACCENT__" stroke-width="4" stroke-dasharray="4 16" opacity=".55"/>
+    <circle cx="70" cy="92" r="18" fill="#ffd23f"/><circle cx="402" cy="150" r="12" fill="__ACCENT__"/>
+    <path d="M38 438c70-34 132 18 202-8s128-24 182 8" fill="none" stroke="#ffd23f" stroke-width="10" stroke-linecap="round" opacity=".8"/>
+    {motif}
+    <g transform="translate(230 478)"><rect x="-132" y="-27" width="264" height="54" rx="27" fill="#16130e"/><text y="8" text-anchor="middle" font-family="Inter,sans-serif" font-size="23" font-weight="900" letter-spacing="3" fill="#f7f1e3">{chip_label}</text></g>
+    </svg></div>"""
 
 CSS = """
 @font-face{font-family:Inter;src:url(__FONTS__/Inter.ttf);font-weight:100 900}
@@ -964,7 +199,7 @@ body{background:#ddd}
 h1{margin-top:26px;font-size:118px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8;max-width:952px}
 .serif{font-family:SerifIt,serif;font-style:italic;font-weight:700;letter-spacing:-1px}
 /* yellow appears ONLY here: the single highlighted hook word/number */
-.mark{background:linear-gradient(transparent 54%,__HL__ 54%,__HL__ 96%,transparent 96%);padding:0 10px}
+.mark{background:__HL__;border-radius:18px;padding:0 14px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 h1.hook-long{font-size:104px}h1.hook-xlong{font-size:92px;letter-spacing:-3px}
 .sub{margin-top:34px;font-size:40px;font-weight:650;line-height:1.35;max-width:780px;z-index:8}
 .bignum{margin-top:auto;z-index:8;display:flex;align-items:baseline;gap:26px;max-width:570px}
@@ -977,7 +212,7 @@ h1.hook-long{font-size:104px}h1.hook-xlong{font-size:92px;letter-spacing:-3px}
 .foot .count{display:flex;align-items:center;gap:22px;white-space:nowrap;margin-left:auto;padding-left:40px}
 h2{flex-shrink:0;margin-top:30px;max-width:720px;position:relative;font-size:94px;line-height:.98;font-weight:900;letter-spacing:-4px;text-transform:lowercase;z-index:8}
 h2 .serif{color:__ACCENT__}
-.rows{margin-top:30px;z-index:8;display:flex;flex-direction:column;flex:1;min-height:0;justify-content:space-evenly;padding-bottom:10px}
+.rows{margin-top:34px;z-index:8;display:flex;flex-direction:column;flex:1;min-height:0;justify-content:center;gap:22px;padding-bottom:10px}
 .row{display:flex;gap:34px;align-items:flex-start}
 .row .n{font-family:SerifIt,serif;font-style:italic;font-size:56px;line-height:1;min-width:82px;color:__ACCENT__}
 .row h3{font-size:54px;font-weight:850;line-height:1.12;text-transform:lowercase;letter-spacing:-.5px}
@@ -1000,12 +235,14 @@ h2 .serif{color:__ACCENT__}
 .date-row .when{font-weight:800;font-size:45px;line-height:1.14;letter-spacing:-.5px;min-width:0}
 .date-row .dlabel{font-size:24px;font-weight:800;letter-spacing:2.5px;text-transform:uppercase;opacity:.72;margin-bottom:8px}
 .date-row.hot .when{color:__ACCENT__}
-.cta .big{max-width:952px;margin-top:56px;font-size:128px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8}
+.cta .big{max-width:580px;margin-top:56px;font-size:128px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8}
 .cta .kw{display:inline-block;align-self:flex-start;max-width:100%;margin-top:48px;font-size:104px;font-weight:850;padding:30px 68px;border-radius:999px;transform:rotate(-2deg);z-index:8;background:#f7f1e3;color:__ACCENT__;box-shadow:0 18px 40px rgba(22,19,14,.18)}
-.cta p{position:relative;z-index:8;margin-top:52px;font-size:40px;font-weight:650;line-height:1.4;max-width:620px}
-.cta .path{max-width:620px;margin-top:26px;z-index:8;font-size:29px;font-weight:800;letter-spacing:.5px}
-.photo{position:absolute;z-index:1;right:8px;bottom:148px;width:500px;height:680px}
-.photo-left{left:8px;right:auto}
+.cta p{position:relative;z-index:8;margin-top:52px;font-size:40px;font-weight:650;line-height:1.4;max-width:540px}
+.cta .foot{margin-top:auto}
+.cta .path{max-width:540px;overflow-wrap:break-word;margin-top:26px;z-index:8;font-size:29px;font-weight:800;letter-spacing:.5px}
+.designed-graphic{position:absolute;z-index:2;right:22px;bottom:192px;width:410px;height:463px;pointer-events:none}
+.graphic-left{left:22px;right:auto}
+.designed-graphic svg{width:100%;height:100%;display:block;overflow:visible}
 
 /* v17 professional inner cards: tint, stripe, icon circle, watermark */
 .row{position:relative;overflow:hidden;background:#fff8ec;border-radius:34px;
@@ -1014,8 +251,7 @@ h2 .serif{color:__ACCENT__}
 .row::before{content:"";position:absolute;left:0;top:0;bottom:0;width:14px;background:__ACCENT__}
 .row.tint0{background:#fff6e6}.row.tint1{background:#eef5ee}
 .row.tint2{background:#eef3fb}.row.tint3{background:#fbf0ee}
-.row .watermark{position:absolute;right:10px;bottom:2px;font-size:118px;
- font-weight:900;letter-spacing:-8px;color:__ACCENT__;opacity:.08;line-height:.82;height:86px;overflow:hidden;z-index:0}
+.row .watermark{display:none}
 .row .rtext{position:relative;z-index:1}
 .row .n{position:relative;z-index:1;flex-shrink:0;width:92px;height:92px;border-radius:50%;
  background:__ACCENT__;color:#fff;display:flex;flex-direction:column;align-items:center;
@@ -1031,8 +267,8 @@ h2 .serif{color:__ACCENT__}
 /* v16: cream dominant, huge heading top, subject bottom corner.
    Decor/badge sits in the opposite bottom corner from the photo. */
 .hero.side-left .blob,.hero.side-left .cert,.hero.side-left .sticker-cover,.hero.side-left .bignum{align-self:flex-end}
-.cta.side-left .big,.cta.side-left .kw,.cta.side-left p,.cta.side-left .path{margin-left:430px}
-.cta.side-right p,.cta.side-right .path{max-width:540px}
+.cta.side-left .big,.cta.side-left .kw,.cta.side-left p,.cta.side-left .path{margin-left:455px}
+.cta.side-right .big,.cta.side-right .kw,.cta.side-right p,.cta.side-right .path{max-width:540px}
 .hero .foot .count{background:rgba(247,241,227,.9);color:#16130e;padding:10px 22px;border-radius:999px}
 /* ---- v0: cream editorial, ruled rows ---- */
 .v0{background:__CREAM__;color:__INK__}
@@ -1094,11 +330,11 @@ h2 .serif{color:__ACCENT__}
 .dots i{width:14px;height:14px;border-radius:50%;background:currentColor;opacity:.28}
 .dots i.on{opacity:1;width:34px;border-radius:999px}
 .hero .dots{color:__ACCENT__}
-.blob{margin-top:auto;z-index:8;width:520px;min-height:380px;max-height:460px;overflow:hidden;flex-shrink:1;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:52px 64px;border-radius:58% 42% 55% 45%/48% 56% 44% 52%;transform:rotate(-2deg)}
+.blob{margin-top:auto;z-index:8;width:430px;min-height:300px;max-height:360px;overflow:hidden;flex-shrink:1;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:40px 48px;border-radius:58% 42% 55% 45%/48% 56% 44% 52%;transform:rotate(-2deg)}
 .blob .b-small{font-size:24px;font-weight:800;letter-spacing:4px;text-transform:uppercase;opacity:.85;max-width:100%}
 .blob .b-date{font-size:104px;font-weight:900;letter-spacing:-4px;line-height:.98;text-transform:lowercase;margin-top:16px;max-width:100%;overflow-wrap:break-word}
 .blob .b-sub{font-family:SerifIt,serif;font-style:italic;font-size:38px;margin-top:16px;line-height:1.15;max-width:100%;overflow-wrap:break-word}
-.cert{margin-top:auto;z-index:8;width:520px;background:#fffdf4;color:#16130e;border:3px solid #c9a86a;outline:2px solid #e7d9b8;outline-offset:-16px;padding:52px 56px 44px;transform:rotate(-4deg);box-shadow:0 30px 60px rgba(22,19,14,.22);position:relative}
+.cert{margin-top:auto;z-index:8;width:460px;background:#fffdf4;color:#16130e;border:3px solid #c9a86a;outline:2px solid #e7d9b8;outline-offset:-16px;padding:52px 56px 44px;transform:rotate(-4deg);box-shadow:0 30px 60px rgba(22,19,14,.22);position:relative}
 .cert .c-small{font-size:21px;font-weight:800;letter-spacing:4px;text-transform:uppercase;color:#8a6d3b;text-align:center}
 .cert .c-name{font-family:SerifIt,serif;font-style:italic;font-size:76px;text-align:center;margin-top:26px;line-height:1.05}
 .cert .c-line{height:3px;background:#c9a86a;margin:30px 30px 24px}
@@ -1106,7 +342,7 @@ h2 .serif{color:__ACCENT__}
 .cert .c-note{font-size:24px;text-align:center;opacity:.65;margin-top:16px}
 .cert .seal{position:absolute;right:34px;bottom:30px;width:84px;height:84px;border-radius:50%;background:radial-gradient(circle,#e8c877,#b98a2e);color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:900;letter-spacing:.5px;transform:rotate(10deg);box-shadow:0 10px 24px rgba(22,19,14,.25)}
 .sticker.sticker-cover{position:relative;top:auto;right:auto;margin-top:auto;align-self:flex-start}
-.sticker{position:absolute;z-index:9;top:150px;right:40px;width:210px;height:210px;border-radius:50%;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;transform:rotate(9deg);box-shadow:0 20px 40px rgba(22,19,14,.22);padding:24px}
+.sticker{position:absolute;z-index:9;top:150px;right:40px;width:196px;height:196px;border-radius:50%;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;transform:rotate(9deg);box-shadow:0 20px 40px rgba(22,19,14,.22);padding:24px}
 .sticker b{font-size:52px;font-weight:900;letter-spacing:-2px;line-height:.95}
 .sticker span{font-size:22px;font-weight:800;letter-spacing:2px;text-transform:uppercase;margin-top:8px;line-height:1.25}
 .scribble{display:block;flex-shrink:0;margin-top:8px;z-index:8;position:relative}
@@ -1233,8 +469,8 @@ def blob_html(hook):
         small = "applications"
         big = date.lower() if 0 < len(date) <= 14 else "open now"
         sub = _clamp_words(clean(hook.get("pill", "")), 30)
-    fs = 54 if len(big) >= 10 else 68 if len(big) >= 8 else \
-        84 if len(big) >= 6 else 104
+    fs = 48 if len(big) >= 10 else 60 if len(big) >= 8 else \
+        72 if len(big) >= 6 else 84
     return (f'<div class="blob"><div class="b-small">{esc(small)}</div>'
             f'<div class="b-date" style="font-size:{fs}px">{esc(big)}.</div>'
             f'<div class="b-sub">{esc(sub)}</div></div>')
@@ -1331,13 +567,13 @@ def confetti_html(seed=""):
     rng = int(hashlib.sha256((seed or "insurab").encode()).hexdigest(), 16)
     shapes = []
     kinds = ["dot", "ring", "bar", "tri", "dot", "ring"]
-    for k in range(14):
+    for k in range(8):
         rng = (rng * 1103515245 + 12345) % (2 ** 31)
         x, y = rng % 92 + 2, (rng >> 7) % 88 + 4
         size = 14 + (rng >> 13) % 26
         kind = kinds[k % len(kinds)]
         color = "__ACCENT__" if k % 2 else "#ffd23f"
-        style = f"left:{x}%;top:{y}%;width:{size}px;height:{size}px;opacity:.55;"
+        style = f"left:{x}%;top:{y}%;width:{size}px;height:{size}px;opacity:.32;"
         if kind == "ring":
             style += f"border-color:{color}"
         elif kind == "tri":
@@ -1357,7 +593,7 @@ def eyebrow_html(hook, country=""):
     return f'<div class="eyebrow-row">{pill}{flag}</div>' if flag else pill
 
 
-def cover_slide(f, content, i, n, photo, country, variant, side="right", decor=0):
+def cover_slide(f, content, i, n, graphic, country, variant, side="right", decor=0):
     hook = content["slides"][0]
     title = hook_html(content, country)
     sub = clean(hook.get("sub", ""))
@@ -1365,8 +601,7 @@ def cover_slide(f, content, i, n, photo, country, variant, side="right", decor=0
     big_cls = "bignum big-long" if len(clean(big.get("value", ""))) > 3 else "bignum"
     bignum = (f'<div class="{big_cls}"><b>{esc(big.get("value",""))}</b>'
               f'<span>{esc(big.get("label",""))}</span></div>') if big else ""
-    img = (f'<img class="photo{" photo-left" if side == "left" else ""}" '
-           f'src="{file_url(photo)}">') if photo else ""
+    img = graphic or ""
     # v11: heading top corner, half page clear photo/decor, low text.
     # Decor replaces the big-number block so cover is not text everywhere.
     decor_html = ""
@@ -1395,7 +630,12 @@ def cover_slide(f, content, i, n, photo, country, variant, side="right", decor=0
 
 
 _ROW_ICONS = [
-    (r"not covered|not eligible|excluded|no certificate", "M6 6l12 12M18 6L6 18"),  # x
+    (r"credential|certificate|certification|badge|diploma", "M12 3l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 15.4 7.2 17.9l.9-5.4L4.2 8.7l5.4-.8z"),  # award
+    (r"^not covered|not covered:|not eligible|excluded", "M6 6l12 12M18 6L6 18"),  # x only explicit
+    (r"open to learners|open online|anyone online|international learners", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"),
+    (r"level|beginner|intermediate|advanced", "M5 20V10M12 20V4M19 20v-8"),
+    (r"how to join|start here|sign-up|sign up|register", "M5 12h13M13 6l6 6-6 6"),
+    (r"trusted providers|providers include", "M3 21h18M5 21V9l7-5 7 5v12M10 21v-6h4v6"),
     (r"travel|flight|airfare|plane|ticket", "M2 12l20-7-6 7 6 7z M8 12h8"),  # plane-ish
     (r"housing|accommodation|room|rent|dorm", "M4 11l8-7 8 7M6 10v10h12V10"),  # house
     (r"stipend|allowance|salary|money|grant|tuition|fee|funding|waiver|scholarship|award|€|\$|£|¥",
@@ -1420,7 +660,7 @@ def row_icon(text):
             'stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg>')
 
 
-def rows_slide(s, i, n, deadline, variant, photo=None, side="right"):
+def rows_slide(s, i, n, deadline, variant, graphic=None, side="right"):
     plain = clean(s.get("plain", "")).lower()
     accent = clean(s.get("accent", "")).lower()
     body = ""
@@ -1430,7 +670,6 @@ def rows_slide(s, i, n, deadline, variant, photo=None, side="right"):
         wide = " row-wide" if variant == 2 and len(rows_list) == 3 and idx == 2 else ""
         num = esc(clean(r.get("n", "")) or f"{idx+1:02d}")
         body += (f'<div class="row tint{idx % 4}{wide}">'
-                 f'<span class="watermark">{num}</span>'
                  f'<div class="n">{row_icon(clean(r.get("b", "")) + " " + desc)}'
                  f'<span>{num}</span></div>'
                  f'<div class="rtext"><h3>{esc(clean(r.get("b", "")).lower())}</h3>'
@@ -1453,7 +692,7 @@ def rows_slide(s, i, n, deadline, variant, photo=None, side="right"):
     return f'<section class="{cls}">{inner}</section>' 
 
 
-def dates_slide(s, i, n, deadline, variant, photo=None, side="right"):
+def dates_slide(s, i, n, deadline, variant, graphic=None, side="right"):
     body = ""
     for r in s.get("rows", [])[:4]:
         hot = "hot" if r.get("tag", ["", ""])[1].lower() == "deadline" else ""
@@ -1475,13 +714,11 @@ def dates_slide(s, i, n, deadline, variant, photo=None, side="right"):
     return f'<section class="{cls}">{inner}</section>' 
 
 
-def cta_slide(s, i, n, photo, variant, side="right"):
+def cta_slide(s, i, n, graphic, variant, side="right"):
     kw = clean(s.get("keyword", "INSURAB")).upper()
     path = clean(s.get("path", ""))
-    img = (f'<img class="photo cta-photo'
-           f'{" photo-left" if side == "left" else ""}" '
-           f'src="{file_url(photo)}">') if photo else ""
-    kw_size = 64 if len(kw) > 9 else 78 if len(kw) > 7 else 92
+    img = graphic or ""
+    kw_size = 58 if len(kw) > 9 else 68 if len(kw) > 6 else 82
     inner = f"""{head(i, n, variant, "")}
 <div class="eyebrow">{esc(clean(s.get("cta_eyebrow", "get the link")))}</div>
 <div class="big">{esc(clean(s.get("cta_heading", "comment")))}</div>
@@ -1504,49 +741,32 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     accent = (content.get("theme") or "#1c3f94") if variant == 0 else \
         warm[seed % len(warm)] if variant == 1 else "#2f5d50"
     hl = highlight_for(accent)
-    side = photo_side_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
+    side = graphic_side_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
     decor = decor_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
     f["_decor"] = decor
     cta_side = "left" if side == "right" else "right"
-    photos = fetch_real_photos(f, country, outdir, url)
-    credit = photos[0][1] if photos else None
-    cta_credit = photos[1][1] if len(photos) > 1 else None
-    f["_photo"] = credit
-    f["_photo_cta"] = cta_credit
-    f["_photo_side"] = side
-    f["_photo_ids"] = [(c.get("id") or c.get("landing") or c["url"])
-                       for _p, c in photos]
+    kind = graphic_kind_for(f, country)
+    f["_photo"] = None
+    f["_photo_cta"] = None
+    f["_photo_ids"] = []
+    f["_graphic"] = kind
+    f["_graphic_side"] = side
     f["_variant"] = variant
-    if photos:
-        with open(os.path.join(outdir, "photo-credit.txt"), "w") as fh:
-            fh.write(json.dumps([c for _p, c in photos], indent=1))
-    cover_photo = cta_photo = None
-    try:
-        if photos:
-            cover_photo = treat_hero(photos[0][0], outdir,
-                                     "photo-cover.png", side)
-        if len(photos) > 1:
-            cta_photo = treat_hero(photos[1][0], outdir,
-                                   "photo-cta.png", cta_side)
-    except Exception as exc:
-        print(f"photo treatment failed: {exc}")
-    print(f"carousel v16 decor={decor} variant={variant} accent={accent} highlight={hl} "
-          f"photo_side={side} cta_side={cta_side} "
-          f"photos={[c['source'] for _p, c in photos]} "
-          f"cover_id={f['_photo_ids'][0] if f['_photo_ids'] else None} "
-          f"cta_id={f['_photo_ids'][1] if len(f['_photo_ids']) > 1 else None}")
+    cover_graphic = designed_graphic_html(kind, side, country)
+    cta_graphic = designed_graphic_html(kind, cta_side, country, cta=True, label="FULL GUIDE")
+    print(f"carousel v24 designed-graphic={kind} decor={decor} variant={variant} accent={accent} highlight={hl} graphic_side={side} cta_side={cta_side} people_photos=none")
     slides = content["slides"]
     n = len(slides)
     deadline = clean(slides[0].get("date", ""))
     sections = []
     for i, s in enumerate(slides, 1):
         if s["type"] == "hook":
-            sections.append(cover_slide(f, content, i, n, cover_photo,
+            sections.append(cover_slide(f, content, i, n, cover_graphic,
                                         country, variant, side, decor))
         elif s["type"] == "dates":
             sections.append(dates_slide(s, i, n, deadline, variant))
         elif s["type"] == "cta":
-            sections.append(cta_slide(s, i, n, cta_photo, variant, cta_side))
+            sections.append(cta_slide(s, i, n, cta_graphic, variant, cta_side))
         else:
             sections.append(rows_slide(s, i, n, deadline, variant))
     css = (CSS.replace("__FONTS__", file_url(os.path.join(ASSETS, "fonts")))
@@ -1575,7 +795,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
             ['.warning','.foot'],['.bigstrip','.foot'],
             ['.blob','.sub'],['.blob','.foot'],['.blob','h1'],
             ['.cert','.sub'],['.cert','.foot'],
-            ['.sticker-cover','.sub'],['.sticker-cover','.foot']];
+            ['.sticker-cover','.sub'],['.sticker-cover','.foot'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker-cover'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw']];
           const bad = [];
           document.querySelectorAll('.slide').forEach((sl, i) => {
             for (const [a, b] of pairs) {

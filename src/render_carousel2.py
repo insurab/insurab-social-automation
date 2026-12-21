@@ -1,24 +1,16 @@
 #!/usr/bin/env python3
-"""Carousel2: type-led designer style (styles/skills/
-insurab-carousel-designer/SKILL.md), fixed per Khalid 2026-12-21.
-
-Warm off-white every slide, giant lowercase Inter headline with ONE
-italic serif accent, ruled rows. Body text is Inter, dark and large
-(never small italic yellow on navy - that was the rejected example).
-Decoration on EVERY slide: scribble, tinted ruled rows with icon
-circles + watermark numbers, sticker/blob/certificate decor, progress
-dots, faint accent corner wash. Cover/CTA: bright subject photo in
-the bottom corner, ellipse-blended into the cream (same strict
-photo gate as /carousel via render_visual.fetch_real_photos).
-Handle LEFT, transparent logo RIGHT. 5 slides, same QA gate.
+"""Carousel2 type-led designer style, designed graphics only.
+Warm off-white, giant lowercase headline, professional inner cards.
+Cover/CTA inline SVG graphic related to opportunity; no people,
+stock, building or place photos. Handle LEFT, logo RIGHT.
 """
 import hashlib, json, os, re
 
 from render_visual import (
-    ASSETS, blob_html, cert_html, clean, confetti_html, decor_for, esc,
-    eyebrow_html, fetch_real_photos, flag_html,
-    file_url, foot, foot_left_for, head, highlight_for, photo_side_for, row_icon,
-    scribble_svg, sticker_html, treat_hero)
+    ASSETS, blob_html, cert_html, clean, confetti_html, decor_for,
+    designed_graphic_html, esc, eyebrow_html, flag_html,
+    file_url, foot, foot_left_for, graphic_kind_for, graphic_side_for,
+    head, highlight_for, row_icon, scribble_svg, sticker_html)
 
 WARM = "#f2ece0"          # warm off-white, every slide (no navy slide)
 INK = "#16130e"
@@ -42,23 +34,24 @@ h1{font-size:118px;line-height:.98;font-weight:900;letter-spacing:-3.5px;text-tr
 h1.hook-long{font-size:102px}
 h1.hook-xlong{font-size:88px;letter-spacing:-2.5px}
 h1 .serif,h2 .serif{font-family:SerifIt,serif;font-style:italic;font-weight:700;color:__ACCENT__;letter-spacing:-1px}
-h1 .mark{background:linear-gradient(transparent 58%,__HL__ 58%,__HL__ 92%,transparent 92%);padding:0 6px}
+h1 .mark{background:__HL__;border-radius:18px;padding:0 14px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .sub{font-size:40px;line-height:1.32;font-weight:600;color:#2a251c;margin-top:30px;max-width:760px;z-index:3}
 .warning{margin-top:26px;align-self:flex-start;background:#fff;border:2px solid __ACCENT__;color:#16130e;border-radius:18px;padding:16px 24px;font-size:30px;font-weight:750;z-index:3}
 h2{font-size:92px;line-height:1;font-weight:900;letter-spacing:-2.5px;text-transform:lowercase;margin-top:26px;z-index:3}
 .scribble{margin-top:14px;z-index:3}
-.photo{position:absolute;z-index:1;right:8px;bottom:148px;width:500px;height:680px;object-fit:cover}
-.photo-left{left:8px;right:auto}
-.rows{margin-top:38px;z-index:3;display:flex;flex-direction:column}
-.row{position:relative;display:flex;gap:26px;align-items:flex-start;padding:30px 34px 30px 34px;border-top:3px solid rgba(22,19,14,.85);overflow:hidden}
-.row:last-child{border-bottom:3px solid rgba(22,19,14,.85)}
-.row.tint0{background:rgba(255,210,63,.16)}
-.row.tint1{background:rgba(47,93,80,.10)}
-.row.tint2{background:rgba(28,63,148,.08)}
-.row.tint3{background:rgba(150,64,79,.10)}
+.designed-graphic{position:absolute;z-index:2;right:22px;bottom:192px;width:410px;height:463px;pointer-events:none}
+.graphic-left{left:22px;right:auto}
+.designed-graphic svg{width:100%;height:100%;display:block;overflow:visible}
+.rows{margin-top:36px;z-index:3;display:flex;flex-direction:column;gap:22px}
+.row{position:relative;display:flex;gap:28px;align-items:flex-start;padding:30px 36px;border:2px solid rgba(22,19,14,.08);border-left:14px solid __ACCENT__;border-radius:32px;box-shadow:0 16px 34px rgba(22,19,14,.09);overflow:hidden}
+
+.row.tint0{background:#fff6e6}
+.row.tint1{background:#eef5ee}
+.row.tint2{background:#eef3fb}
+.row.tint3{background:#fbf0ee}
 .row .n{flex-shrink:0;width:74px;height:74px;border-radius:50%;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:19px;font-weight:850;line-height:1.05}
 .row .n .ricon{width:30px;height:30px}
-.row .watermark{position:absolute;right:14px;bottom:2px;height:82px;overflow:hidden;font-size:104px;font-weight:900;color:__ACCENT__;opacity:.13;line-height:.82}
+.row .watermark{display:none}
 .rtext{padding-top:2px;max-width:780px}
 .rtext h3{font-size:47px;font-weight:880;letter-spacing:-.8px;text-transform:lowercase;line-height:1.08}
 .rtext p{font-size:39px;line-height:1.34;font-weight:550;color:#2a251c;margin-top:10px}
@@ -71,14 +64,14 @@ h2{font-size:92px;line-height:1;font-weight:900;letter-spacing:-2.5px;text-trans
 .date-row .dnote{font-size:28px;font-weight:600;color:#5a5344;margin-top:6px}
 .date-row.hot{background:rgba(255,210,63,.22)}
 .saveprompt{margin-top:30px;font-size:34px;font-weight:800;z-index:3}
-.sticker{width:252px;height:252px;border-radius:50%;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;transform:rotate(-7deg);z-index:4;padding:24px;box-shadow:0 18px 40px rgba(22,19,14,.18)}
+.sticker{width:220px;height:220px;border-radius:50%;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;transform:rotate(-7deg);z-index:4;padding:24px;box-shadow:0 18px 40px rgba(22,19,14,.18)}
 .sticker b{font-weight:900;line-height:1}
 .sticker span{font-size:25px;font-weight:800;text-transform:uppercase;letter-spacing:1px;margin-top:8px;line-height:1.2}
 .sticker.sticker-cover{position:relative;margin-top:auto}
 .decor-row{margin-top:auto;display:flex;align-items:flex-end;z-index:4;flex-shrink:1;min-height:0}
 .decor-row.right{justify-content:flex-end}
 .decor-row.left{justify-content:flex-start}
-.blob{width:470px;min-height:340px;max-height:440px;overflow:hidden;flex-shrink:1;background:__ACCENT__;color:#fff;border-radius:58% 42% 55% 45%/52% 58% 42% 48%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:44px;transform:rotate(-3deg)}
+.blob{width:430px;min-height:300px;max-height:360px;overflow:hidden;flex-shrink:1;background:__ACCENT__;color:#fff;border-radius:58% 42% 55% 45%/52% 58% 42% 48%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 48px;transform:rotate(-3deg)}
 .blob .b-small{font-size:24px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase}
 .blob .b-date{font-size:84px;font-weight:900;line-height:1;letter-spacing:-2px;margin-top:10px;max-width:100%;overflow-wrap:break-word}
 .blob .b-sub{font-size:30px;font-weight:700;margin-top:12px;max-width:100%;overflow-wrap:break-word}
@@ -89,10 +82,12 @@ h2{font-size:92px;line-height:1;font-weight:900;letter-spacing:-2.5px;text-trans
 .cert .c-prog{font-size:30px;font-weight:800}
 .cert .c-note{font-size:26px;color:#5a5344;margin-top:8px}
 .cert .seal{position:absolute;right:26px;bottom:22px;width:86px;height:86px;border-radius:50%;background:#c9a227;color:#fff;font-size:16px;font-weight:900;display:flex;align-items:center;justify-content:center}
-.big{font-size:112px;line-height:.98;font-weight:900;letter-spacing:-3px;text-transform:lowercase;margin-top:34px;z-index:3}
+.big{max-width:580px;font-size:112px;line-height:.98;font-weight:900;letter-spacing:-3px;text-transform:lowercase;margin-top:34px;z-index:3}
 .cta .kw{display:inline-block;align-self:flex-start;margin-top:38px;background:#f7f1e3;border:3px solid __ACCENT__;color:__ACCENT__;border-radius:999px;padding:18px 46px;font-weight:900;z-index:3;box-shadow:0 16px 36px rgba(22,19,14,.14)}
-.cta p{font-size:39px;line-height:1.34;font-weight:600;color:#2a251c;margin-top:34px;max-width:600px;z-index:3}
-.cta .path{font-size:30px;font-weight:800;margin-top:20px;z-index:3;overflow-wrap:break-word;max-width:640px}
+.cta p{font-size:39px;line-height:1.34;font-weight:600;color:#2a251c;margin-top:34px;max-width:540px;z-index:3;position:relative}
+.cta .path{font-size:30px;font-weight:800;margin-top:20px;z-index:3;overflow-wrap:break-word;max-width:540px;position:relative}
+.cta.side-left .big,.cta.side-left .kw,.cta.side-left p,.cta.side-left .path{margin-left:455px}
+.cta.side-right .big,.cta.side-right .kw,.cta.side-right p,.cta.side-right .path{max-width:540px}
 .foot{flex-shrink:0;margin-top:auto;padding-top:26px;border-top:3px solid rgba(22,19,14,.85);display:flex;justify-content:space-between;align-items:center;font-size:24px;font-weight:850;letter-spacing:1.6px;text-transform:uppercase;z-index:5}
 .foot .dots{display:flex;gap:10px;align-items:center}
 .foot .dots i{width:13px;height:13px;border-radius:50%;background:rgba(22,19,14,.28);display:block}
@@ -152,7 +147,7 @@ def _hook_html(content):
 
 
 def _decor_html(decor, hook, side, country=""):
-    """Decor in the bottom corner opposite the photo.
+    """Decor in the bottom corner opposite the designed graphic.
     v19: decor=3 is the big country flag circle sometimes."""
     align = "left" if side == "right" else "right"
     if decor == 0:
@@ -166,14 +161,9 @@ def _decor_html(decor, hook, side, country=""):
     return f'<div class="decor-row {align}">{inner}</div>' if inner else ""
 
 
-def _photo_img(photo, side, cls=""):
-    if not photo:
-        return ""
-    return (f'<img class="photo {cls}{" photo-left" if side == "left" else ""}" '
-            f'src="{file_url(photo)}">')
 
 
-def cover_slide(f, content, i, n, photo, side, decor, country=""):
+def cover_slide(f, content, i, n, graphic, side, decor, country=""):
     hook = content["slides"][0]
     title = _hook_html(content)
     plain_len = len(clean(re.sub(r"<[^>]+>", "", title)))
@@ -190,7 +180,7 @@ def cover_slide(f, content, i, n, photo, side, decor, country=""):
 {_decor_html(decor, hook, side, country)}
 {foot(foot_left, i, n)}"""
     return (f'<section class="slide hero side-{side}">'
-            f'{confetti_html(f.get("Title",""))}{_photo_img(photo, side)}{inner}</section>')
+            f'{confetti_html(f.get("Title",""))}{graphic}{inner}</section>')
 
 
 def rows_slide(s, i, n, deadline):
@@ -201,7 +191,6 @@ def rows_slide(s, i, n, deadline):
         desc = clean(r.get("s", ""))
         num = esc(clean(r.get("n", "")) or f"{idx + 1:02d}")
         body += (f'<div class="row tint{idx % 4}">'
-                 f'<span class="watermark">{num}</span>'
                  f'<div class="n">{row_icon(clean(r.get("b", "")) + " " + desc)}'
                  f'<span>{num}</span></div>'
                  f'<div class="rtext"><h3>{esc(clean(r.get("b", "")).lower())}</h3>'
@@ -225,7 +214,6 @@ def dates_slide(s, i, n, deadline):
         hot = "hot" if r.get("tag", ["", ""])[1].lower() == "deadline" else ""
         num = esc(clean(r.get("n", "")) or f"{idx + 1:02d}")
         body += (f'<div class="row date-row tint{idx % 4} {hot}">'
-                 f'<span class="watermark">{num}</span>'
                  f'<div class="n">{row_icon(clean(r.get("b", "")))}'
                  f'<span>{num}</span></div>'
                  f'<div class="rtext"><div class="dlabel">{esc(clean(r.get("b", "")))}</div>'
@@ -244,10 +232,10 @@ def dates_slide(s, i, n, deadline):
     return f'<section class="slide">{inner}</section>'
 
 
-def cta_slide(s, i, n, photo, side, decor, hook, country=""):
+def cta_slide(s, i, n, graphic, side, decor, hook, country=""):
     kw = clean(s.get("keyword", "INSURAB")).upper()
     path = clean(s.get("path", ""))
-    kw_size = 64 if len(kw) > 9 else 78 if len(kw) > 7 else 92
+    kw_size = 58 if len(kw) > 9 else 68 if len(kw) > 6 else 82
     inner = f"""{head(i, n, 0, "")}
 <div class="eyebrow">{esc(clean(s.get("cta_eyebrow", "get the link")))}</div>
 <div class="big">{esc(clean(s.get("cta_heading", "comment")))}</div>{scribble_svg()}
@@ -257,14 +245,14 @@ def cta_slide(s, i, n, photo, side, decor, hook, country=""):
 {_decor_html(2 if clean(hook.get('date','')).upper() in ('SELF-PACED','NO DEADLINE') else (0 if decor != 0 else 2), hook, side, country)}
 {foot("insurab.com", i, n)}"""
     return (f'<section class="slide hero cta alt side-{side}">'
-            f'{confetti_html(kw)}{_photo_img(photo, side, "cta-photo")}{inner}</section>')
+            f'{confetti_html(kw)}{graphic}{inner}</section>')
 
 
 OVERLAP_JS = """() => {
   const pairs = [['.rows','.docs'],['.docs','.foot'],['.rows','.foot'],
     ['.head','h1'],['.head','h2'],['.head','.eyebrow'],['h2','.rows'],
     ['.saveprompt','.foot'],['.warning','.foot'],['.decor-row','.foot'],
-    ['.decor-row','.sub'],['.decor-row','h1'],['.kw','.foot'],['.path','.foot']];
+    ['.decor-row','.sub'],['.decor-row','h1'],['.kw','.foot'],['.path','.foot'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker'],['.designed-graphic','.flag-wrap'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw']];
   const bad = [];
   document.querySelectorAll('.slide').forEach((sl, i) => {
     for (const [a, b] of pairs) {
@@ -319,47 +307,32 @@ def render_carousel2(f, content, outdir, country="", url=""):
     os.makedirs(outdir, exist_ok=True)
     accent = _accent_for(content, url, f.get("Title", ""))
     hl = highlight_for(accent)
-    side = photo_side_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
+    side = graphic_side_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
     decor = decor_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
     f["_decor"] = decor
     cta_side = "left" if side == "right" else "right"
-    photos = fetch_real_photos(f, country, outdir, url)
-    f["_photo"] = photos[0][1] if photos else None
-    f["_photo_cta"] = photos[1][1] if len(photos) > 1 else None
-    f["_photo_side"] = side
-    f["_photo_ids"] = [(c.get("id") or c.get("landing") or c["url"])
-                       for _p, c in photos]
+    kind = graphic_kind_for(f, country)
+    f["_photo"] = None
+    f["_photo_cta"] = None
+    f["_photo_ids"] = []
+    f["_graphic"] = kind
+    f["_graphic_side"] = side
     f["_variant"] = 0
-    if photos:
-        with open(os.path.join(outdir, "photo-credit.txt"), "w") as fh:
-            fh.write(json.dumps([c for _p, c in photos], indent=1))
-    cover_photo = cta_photo = None
-    try:
-        if photos:
-            cover_photo = treat_hero(photos[0][0], outdir,
-                                     "photo-cover.png", side)
-        if len(photos) > 1:
-            cta_photo = treat_hero(photos[1][0], outdir,
-                                   "photo-cta.png", cta_side)
-    except Exception as exc:
-        print(f"photo treatment failed: {exc}")
-    print(f"carousel2 decor={decor} accent={accent} highlight={hl} "
-          f"photo_side={side} cta_side={cta_side} "
-          f"photos={[c['source'] for _p, c in photos]} "
-          f"cover_id={f['_photo_ids'][0] if f['_photo_ids'] else None} "
-          f"cta_id={f['_photo_ids'][1] if len(f['_photo_ids']) > 1 else None}")
+    cover_graphic = designed_graphic_html(kind, side, country)
+    cta_graphic = designed_graphic_html(kind, cta_side, country, cta=True, label="FULL GUIDE")
+    print(f"carousel2 v24 designed-graphic={kind} decor={decor} accent={accent} highlight={hl} graphic_side={side} cta_side={cta_side} people_photos=none")
     slides = content["slides"]
     n = len(slides)
     deadline = clean(slides[0].get("date", ""))
     sections = []
     for i, s in enumerate(slides, 1):
         if s["type"] == "hook":
-            sections.append(cover_slide(f, content, i, n, cover_photo,
+            sections.append(cover_slide(f, content, i, n, cover_graphic,
                                         side, decor, country))
         elif s["type"] == "dates":
             sections.append(dates_slide(s, i, n, deadline))
         elif s["type"] == "cta":
-            sections.append(cta_slide(s, i, n, cta_photo, cta_side,
+            sections.append(cta_slide(s, i, n, cta_graphic, cta_side,
                                       decor, slides[0], country))
         else:
             sections.append(rows_slide(s, i, n, deadline))

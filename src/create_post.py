@@ -775,8 +775,8 @@ def hook_candidates(f, country, level_word):
         text = (f"[[{total}]] free {topic}courses{cert}." if total
                 else f"free {topic}courses{cert}.")
         sub = (f"{cred} give a free certificate or badge. "
-               f"all self-paced, no deadline." if cred
-               else "self-paced online. check each free credential.")
+               f"All self-paced, no deadline." if cred
+               else "Self-paced online. Check each free credential.")
         out.append(("course-list", text, sub,
                     str(cred or total or "free"),
                     "free certificates" if cred else "free courses"))
@@ -922,7 +922,7 @@ def _fallback_rows(f, kind):
     if kind == "benefits":
         if f.get("What it covers"):
             rows.append(_direct_row(
-                "Free certificate or badge" if cred else "What it covers",
+                "Free certificate or badge" if cred else "Included learning",
                 f["What it covers"].rstrip(".") + ".", ["t1", "Included"]))
         if cred and total:
             rows.append(_direct_row(
@@ -954,7 +954,7 @@ def _fallback_rows(f, kind):
                     ["t2", "Included"]))
     else:  # eligibility
         if f.get("Who can apply"):
-            rows.append(_direct_row("Who can join",
+            rows.append(_direct_row("Open to learners",
                                     f["Who can apply"].rstrip(".") + "."))
         if f.get("Level"):
             rows.append(_direct_row("Level",
@@ -973,6 +973,13 @@ def _fallback_rows(f, kind):
                 "Open online",
                 "Open to international learners online."))
     return [r for r in rows if r]
+
+def _sentence_case(text):
+    """Professional sentence capitalization: first letter and after
+    each full stop (fixes '... badge. all self-paced')."""
+    t=(text or "").strip()
+    t=re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1)+m.group(2).upper(), t)
+    return t
 
 def build_content(f):
     """v8 standard: exactly 5 slides — cover, benefits,
@@ -1119,8 +1126,8 @@ def build_content(f):
                     s["hook"]["text"] = (f"{type_of(f)} in {country.lower()}."
                                          if country else f"this {type_of(f)}.")
         if s.get("sub") is not None:
-            s["sub"] = esc(clean_slide_line(html.unescape(s["sub"])) or
-                           "Check benefits, eligibility and dates.")
+            s["sub"] = esc(_sentence_case(clean_slide_line(html.unescape(s["sub"])) or
+                           "Check benefits, eligibility and dates."))
         if s.get("warning"):
             s["warning"] = esc(clean_slide_line(html.unescape(s["warning"])))
         for key in ("pill", "date", "date_label", "save", "tag",
@@ -1145,18 +1152,24 @@ def build_content(f):
                 s["tag"] = ("Eligibility · Documents" if s["documents"]
                             else "Eligibility")
         kept = []
+        _slide_heading = re.sub(r"[^a-z0-9 ]", "", (html.unescape(s.get("plain","")) + " " + html.unescape(s.get("accent",""))).lower()).strip()
+        _seen_headings = set()
         for r in s.get("rows", []):
             limit = 110
             b = clean_slide_line(html.unescape(r.get("b", "")), 90)
             desc = clean_slide_line(html.unescape(r.get("s", "")), limit)
             if not b:
                 continue
+            _hb = re.sub(r"[^a-z0-9 ]", "", b.lower()).strip()
+            if _hb and (_hb == _slide_heading or _hb in _seen_headings):
+                continue  # no duplicate slide/row headings
+            _seen_headings.add(_hb)
             if not desc:
                 if b.lower().startswith("not covered"):
                     desc = "Not covered by this programme."
                 else:
                     continue  # drop empty card; QA fails if too few rows
-            r["b"], r["s"] = esc(b), esc(desc)
+            r["b"], r["s"] = esc(b), esc(_sentence_case(desc))
             if r.get("note"):
                 r["note"] = esc(clean_slide_line(html.unescape(r["note"]), 90))
             if r.get("tag"):
@@ -1283,6 +1296,16 @@ def validate_content(content):
                               f"{validate_line(t, 110)}: {t!r}")
         if s["type"] == "rows" and not s.get("rows"):
             issues.append(f"slide {i}: empty rows")
+        _heading = re.sub(r"[^a-z0-9 ]", "", (html.unescape(s.get("plain","")) + " " + html.unescape(s.get("accent",""))).lower()).strip()
+        _seen = set()
+        for r in s.get("rows", []):
+            _hb = re.sub(r"[^a-z0-9 ]", "", html.unescape(r.get("b","")).lower()).strip()
+            if _hb and (_hb == _heading or _hb in _seen):
+                issues.append(f"slide {i}: duplicate heading: {r.get('b')!r}")
+            _seen.add(_hb)
+        _sub = html.unescape(s.get("sub", ""))
+        if _sub and re.search(r"[.!?]\s+[a-z]", _sub):
+            issues.append(f"slide {i}: sentence capitalization: {_sub!r}")
         for r in s.get("rows", []):
             if s["type"] == "rows" and not html.unescape(r.get("s", "")).strip():
                 issues.append(f"slide {i} row {r.get('n')}: empty description card")
@@ -1298,7 +1321,7 @@ def qa_checklist(content, f=None):
         checks.append((name, bool(ok), detail))
     add("exactly 5 slides", len(slides) == 5, str(len(slides)))
     _issues = validate_content(content)
-    if f:  # caption + photo credit lines are validated too
+    if f:  # caption lines are validated too
         for line in caption(f, content["keyword"]).splitlines():
             if line.strip() and validate_line(line, 220):
                 _issues.append(f"caption: {validate_line(line, 220)}: {line!r}")
@@ -1410,6 +1433,11 @@ def qa_checklist(content, f=None):
                                     "render_visual.py")).read()
     except Exception:
         css_src = ""
+    try:
+        c2_all_src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                       "render_carousel2.py")).read()
+    except Exception:
+        c2_all_src = ""
     m = re.search(r"\.slide\{[^}]*padding:52px 64px (\d+)px", css_src) or \
         re.search(r"\.slide\{[^}]*padding:[^;}]*?(\d+)px\}", css_src)
     add("footer bottom margin >=56px, no clipping",
@@ -1419,40 +1447,53 @@ def qa_checklist(content, f=None):
         "nth-child(even){margin-left" not in css_src.replace(" ", ""))
     add("keyword pill cream with accent text",
         ".cta .kw{" in css_src and "background:#f7f1e3" in css_src.replace(" ", ""))
-    add("CTA photo clear of headline",
-        "cta-photo" in css_src and "bottom:148px;width:500px;height:680px" in css_src.replace(" ", ""))
-    add("v17 elliptical photo blend all edges, footer cream clear, bright subject",
-        ".photo{position:absolute;z-index:1;right:8px;bottom:148px;width:500px;height:680px}"
-        in css_src.replace(" ", "")
-        and "_ellipse_fade_alpha" in css_src and "DARK_MOODY" in css_src
-        and "BRIGHT_DAYLIGHT" in css_src)
-    add("v16 corner photo bottom, cream dominant, no half-page",
-        ".photo{position:absolute;z-index:1;right:8px;bottom:148px;width:500px;height:680px}"
-        in css_src.replace(" ", "")
-        and "width:486px;height:1350px" not in css_src.replace(" ", "")
-        and ".v1{background:#f7f1e3" in css_src.replace(" ", "")
-        and "EMPTY_LANDSCAPE" in css_src
-        and "empty landscape/sunset/beach/sea/sky, no subject" in css_src
-        and "_subject_present" in css_src)
-    add("v17 inner cards icon/tint/stripe/watermark, no emoji",
+    add("v24 designed graphics only, no people/stock/building photos (both styles)",
+        "def designed_graphic_html" in css_src
+        and "def graphic_kind_for" in css_src
+        and "designed_graphic_html(kind" in css_src
+        and "designed_graphic_html(kind" in c2_all_src
+        and "fetch_real_photos" not in css_src
+        and "fetch_real_photos" not in c2_all_src
+        and "treat_hero" not in css_src
+        and "treat_hero" not in c2_all_src
+        and 'class="photo' not in css_src
+        and 'class="photo' not in c2_all_src
+        and (not f or (f.get("_photo") is None and f.get("_photo_cta") is None
+                       and (bool(f.get("_graphic")) or not f.get("_rendered")))),
+        str((f or {}).get("_graphic")))
+    add("v24 CTA text clear of designed graphic (no overlap)",
+        ".designed-graphic{position:absolute" in css_src.replace(" ", "")
+        and ".designed-graphic{position:absolute" in c2_all_src.replace(" ", "")
+        and "margin-left:455px" in css_src.replace(" ", "")
+        and "margin-left:455px" in c2_all_src.replace(" ", "")
+        and "max-width:540px" in css_src.replace(" ", "")
+        and "max-width:540px" in c2_all_src.replace(" ", ""))
+    add("v24 full highlight + smaller blob + sentence capitalization",
+        ".mark{background:__HL__;border-radius:18px" in css_src.replace(" ", "")
+        and "h1.mark{background:__HL__;border-radius:18px" in c2_all_src.replace(" ", "")
+        and ".blob{margin-top:auto;z-index:8;width:430px;min-height:300px" in css_src.replace(" ", "")
+        and ".blob{width:430px;min-height:300px" in c2_all_src.replace(" ", "")
+        and not re.search(r"[.!?]\s+[a-z]", html.unescape(slides[0].get("sub", ""))),
+        html.unescape(slides[0].get("sub", "")))
+    add("v24 inner professional cards spacing/icon/tint/stripe, no watermark clutter",
         "def row_icon" in css_src and ".row.tint0" in css_src
-        and ".row .watermark" in css_src and ".row::before" in css_src
-        and ".row.n{" in css_src.replace(" ", ""))
+        and ".row.watermark{display:none}" in css_src.replace(" ", "")
+        and ".row.watermark{display:none}" in c2_all_src.replace(" ", "")
+        and "gap:22px" in css_src.replace(" ", "")
+        and "gap:22px" in c2_all_src.replace(" ", "")
+        and "border-radius:32px" in c2_all_src.replace(" ", "")
+        and 'class="watermark"' not in css_src
+        and 'class="watermark"' not in c2_all_src)
     add("v18 card text not clipped by stripe/icon",
         "padding:30px40px30px76px" in css_src.replace(" ", "")
         and "card-text-clipped" in css_src
         and "card-icon-clipped" in css_src)
-    add("v10 photo side rotates per article (left/right)",
-        "def photo_side_for" in css_src
-        and ".photo-left{left:8px;right:auto}" in css_src.replace(" ", "")
-        and ".hero.side-left" in css_src
-        and (not f or f.get("_photo_side") in (None, "left", "right")),
-        str((f or {}).get("_photo_side")))
-    _ids = (f or {}).get("_photo_ids") or []
-    add("v10 cover photo != CTA photo (second pool photo)",
-        "fetch_real_photos" in css_src and "_photo_cta" in css_src
-        and (len(_ids) < 2 or _ids[0] != _ids[1]),
-        str(_ids))
+    add("v24 graphic side rotates, cover/CTA graphic differ",
+        "def graphic_side_for" in css_src
+        and ".graphic-left{left:22px;right:auto}" in css_src.replace(" ", "")
+        and "cta=True" in css_src and "cta=True" in c2_all_src
+        and (not f or f.get("_graphic_side") in (None, "left", "right")),
+        str((f or {}).get("_graphic_side")))
     add("v12 decor rotation (blob/cert/sticker, no skyline/arch)",
         "def decor_for" in css_src and ".blob{" in css_src
         and ".cert{" in css_src and "skyline_svg" not in css_src
@@ -1492,76 +1533,25 @@ def qa_checklist(content, f=None):
                        or re.search(r"certificate|course|certification|training",
                                     f.get("Title", ""), re.I))),
         str((f or {}).get("_decor")))
-    add("v13 badge not over photo, no duplicate big+badge",
+    add("v13 badge not over graphic, no duplicate big+badge",
         ".sticker.sticker-cover{position:relative" in css_src.replace(" ", "")
         and "sticker_html(s.get" not in css_src)
     add("v13 dates readable (not all italic serif)",
         ".date-row.when{font-weight:800" in css_src.replace(" ", ""))
     add("v13 category tag clear pill",
         ".category{" in css_src and "border:2pxsolid" in css_src.replace(" ", ""))
-    add("v13 clean destination photo (no interior/pier clutter)",
-        "interior|indoors" in css_src and "steamship|ferry" in css_src)
-    add("v15 pixabay relevance (no generic building/skyline, person/landmark)",
-        "_photo_reject_reason" in css_src
-        and "generic building/campus/skyline/scenery, named" in css_src
-        and "_person_good" in css_src
-        and "falling through to" in css_src
-        and "pixabay rejected:" in css_src)
-    add("v12 strict photo relevance (topic/host, no backpack/street-back)",
-        "TOPIC_PHOTOS" in css_src and "backpack|back view|from behind" in css_src
-        and "walking away" in css_src and "_relevance_terms" in css_src
-        and "students campus walking" not in css_src
-        and "city people street" not in css_src)
-    _course_photos = [str((f or {}).get(k, {}).get("title", ""))
-                      for k in ("_photo", "_photo_cta")
-                      if (f or {}).get(k)]
-    _course_subject = re.compile(
-        r"laptop|computer|online learning|e-?learning|online course|"
-        r"certificate|diploma|artificial intelligence|\bai\b|robot|"
-        r"programming|coding|data science|headphones", re.I)
-    _course_building = re.compile(
-        r"\b(building|architecture|campus|office|glass|facade|exterior|"
-        r"headquarters|skyscraper|skyline|brick)\b", re.I)
-    add("v21 course photo student/laptop/AI, no generic building",
-        "COURSE_SUBJECT" in css_src
-        and "COURSE_GENERIC_BUILDING" in css_src
-        and "course article: generic building/campus/office" in css_src
-        and "student laptop online learning smiling" in css_src
-        and (not f or not is_course_list(f) or all(
-            _course_subject.search(x)
-            and not (_course_building.search(x)
-                     and not re.search(r"student|woman|man|person", x, re.I))
-            for x in _course_photos)),
-        "; ".join(_course_photos))
-    # v22 UNIVERSAL photo rule: every future post, every article
-    # type, every style - chosen cover/CTA photo must relate to
-    # subject/host/destination/student activity; generic building/
-    # campus/skyline/scenery fails QA unless named host/landmark.
-    _all_photos = [str((f or {}).get(k, {}).get("title", ""))
-                   for k in ("_photo", "_photo_cta") if (f or {}).get(k)]
-    _photo_reasons = []
-    if f and _all_photos:
-        try:
-            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-            from render_visual import photo_relevance_reason
-            _photo_reasons = [r for r in
-                              (photo_relevance_reason(f, country_of(f), t)
-                               for t in _all_photos) if r]
-        except Exception as exc:
-            _photo_reasons = [f"photo QA unavailable: {exc}"]
-    add("v22 photo related to opportunity (all types/styles, no generic building/campus/skyline/scenery)",
-        "GENERIC_SCENE" in css_src and "STUDENT_ACTIVITY" in css_src
-        and "_named_host_or_landmark" in css_src
-        and "photo_relevance_reason" in css_src
-        and "all article types" in css_src
-        and not _photo_reasons,
-        "; ".join(_photo_reasons + _all_photos))
-    add("v19 flag sometimes + confetti decor, student photo beats place",
+    add("v24 correct row icons (credential award, X only not-covered)",
+        "credential|certificate|certification|badge|diploma" in css_src
+        and css_src.index("credential|certificate") < css_src.index("^not covered")
+        and "no certificate" not in css_src.split("_ROW_ICONS")[1].split("]")[0])
+    add("v24 no duplicate slide/row headings",
+        not any("duplicate heading" in x for x in _issues),
+        "; ".join(x for x in _issues if "duplicate" in x))
+    add("v19 flag sometimes + subtle confetti decor",
         "def flag_html" in css_src and ".flag-badge{" in css_src
         and ".flag-big{" in css_src and "def confetti_html" in css_src
         and ".confetti{" in css_src and "eyebrow_html(hook, country)" in css_src
-        and "score += 35" in css_src
-        and "student studying library laptop" in css_src,
+        and "for k in range(8)" in css_src,
         str((f or {}).get("_decor")))
     if (f or {}).get("_style") == "carousel2":
         try:
@@ -1583,15 +1573,16 @@ def qa_checklist(content, f=None):
             "h1{font-size:118px" in c2_flat
             and "text-transform:lowercase" in c2_flat
             and "font-family:SerifIt" in c2_flat)
-        add("carousel2 decoration every slide (scribble/tint/icon/dots/decor)",
+        add("carousel2 decoration every slide (scribble/tint/icon/dots/decor, no watermark)",
             "scribble_svg()" in c2_src and ".row.tint0" in c2_src
             and "row_icon(" in c2_src and 'class="dots"' in css_src
-            and "_decor_html(" in c2_src and ".watermark" in c2_src)
-        add("carousel2 corner bright photo blended, cover != CTA",
-            "treat_hero(" in c2_src and "fetch_real_photos(" in c2_src
-            and "bottom:148px;width:500px;height:680px" in c2_flat
-            and (len(_ids) < 2 or _ids[0] != _ids[1]),
-            str(_ids))
+            and "_decor_html(" in c2_src and ".watermark{display:none}" in c2_flat)
+        add("carousel2 designed graphic only, no people photo",
+            "designed_graphic_html(kind" in c2_src
+            and "fetch_real_photos" not in c2_src
+            and "treat_hero" not in c2_src
+            and ".designed-graphic{position:absolute" in c2_flat,
+            str((f or {}).get("_graphic")))
         add("carousel2 v19 flag + confetti cover decor",
             "flag_html" in c2_src and "confetti_html(" in c2_src
             and ".flag-badge{" in c2_flat and "eyebrow_html(hook, country)" in c2_src)
@@ -1634,15 +1625,7 @@ def caption(f, keyword):
             tags.append(f"#StudyIn{country}")
         tags += ["#InternationalStudents", "#Scholarships"]
     credit = ""
-    _credits = []
-    for photo in (f.get("_photo") or {}, f.get("_photo_cta") or {}):
-        if photo.get("license", "").startswith("CC BY"):
-            creator = clean_slide_line(
-                str(photo.get("creator") or "Wikimedia Commons"), 80) \
-                or "Wikimedia Commons"
-            _credits.append(f"{creator} / {photo['license']}")
-    if _credits:
-        credit = "\nPhotos: " + "; ".join(dict.fromkeys(_credits))
+    credit = ""  # designed graphics only: no photo credit
     return (f"{hook}\n{sentence}\n"
             f"Comment {keyword.upper()}. {CTA_TEXT} 📩{credit}\n\n" + " ".join(tags[:5]))
 
@@ -1653,17 +1636,17 @@ def render_carousel(f, outdir="out", style="carousel"):
     os.makedirs(outdir, exist_ok=True)
     with open(os.path.join(outdir, "content.json"), "w") as fh:
         json.dump(content, fh, ensure_ascii=False, indent=1)
-    report = qa_report(content, f)
-    print(report)
-    with open(os.path.join(outdir, "slide-text.txt"), "w") as fh:
-        fh.write(slide_text_dump(content) + "\n\n" + report + "\n")
-    with open(os.path.join(outdir, "qa-checklist.txt"), "w") as fh:
-        fh.write(report + "\n")
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
     if style == "carousel2":
         # type-led designer renderer; no blue-grid fallback (wrong style)
         from render_carousel2 import render_carousel2
         files = render_carousel2(f, content, outdir, country_of(f), URL)
+        f["_rendered"] = True
+        report = qa_report(content, f); print(report)
+        with open(os.path.join(outdir, "slide-text.txt"), "w") as fh:
+            fh.write(slide_text_dump(content) + "\n\n" + report + "\n")
+        with open(os.path.join(outdir, "qa-checklist.txt"), "w") as fh:
+            fh.write(report + "\n")
         return files, content, keyword
     try:
         from render_visual import render_visual_carousel
@@ -1675,6 +1658,12 @@ def render_carousel(f, outdir="out", style="carousel"):
             os.path.join(outdir, "content.json"), outdir], check=True)
         files = sorted(os.path.join(outdir, x) for x in os.listdir(outdir)
                        if x.endswith(".png"))
+    f["_rendered"] = True
+    report = qa_report(content, f); print(report)
+    with open(os.path.join(outdir, "slide-text.txt"), "w") as fh:
+        fh.write(slide_text_dump(content) + "\n\n" + report + "\n")
+    with open(os.path.join(outdir, "qa-checklist.txt"), "w") as fh:
+        fh.write(report + "\n")
     return files, content, keyword
 
 def main():
