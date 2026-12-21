@@ -1637,7 +1637,7 @@ def slide_text_dump(content):
         lines += [f"{k}: {v}" for k, v in t["rows"]]
         lines += ["FOOTER: " + t["footer"],
                   f"CTA: comment {content['keyword'].upper()} / {CTA_TEXT}",
-                  "PATH: insurab.com" + content.get("path", "")]
+                  "FOOTER URL: https://insurab.com"]
         return "\n".join(lines)
     lines = []
     for i, s in enumerate(content["slides"], 1):
@@ -1689,7 +1689,7 @@ def validate_content(content):
                  ("org", t.get("org_name", "")),
                  ("redline", t.get("redline", "")),
                  ("footer", t.get("footer", "")),
-                 ("path", "insurab.com" + content.get("path", ""))]
+                 ("path", "https://insurab.com")]
         texts += [("title", x) for x in t.get("title_lines", [])]
         _tl = t.get("title_lines", [])
         if not 1 <= len(_tl) <= 3 or any(len(x) > 38 for x in _tl):
@@ -1839,9 +1839,23 @@ def qa_checklist_table(content, f=None):
         content["keyword"].lower() not in GENERIC_KW
         and content["keyword"] == content["keyword"].upper(),
         content["keyword"])
-    add("table: exact Insurab path shown",
-        bool(content.get("path")) and content["path"] != "/"
-        and ("insurab.com" + content["path"]) in dump, content.get("path", ""))
+    try:
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "render_table.py")).read()
+    except Exception:
+        src = ""
+    # Footer = website URL only (Khalid 2026-12-21); exact article
+    # link must stay in caption (checked below), not on poster.
+    add("table: footer website URL only, no full article link on poster",
+        "FOOTER URL: https://insurab.com" in dump
+        and ("insurab.com" + content.get("path", "")) not in dump
+        and bool(content.get("path")) and content["path"] != "/"
+        and ">https://insurab.com</span>" not in src  # via footer_url var
+        and 'footer_url = "https://insurab.com"' in src
+        and "insurab.com{esc(content['path'])}" not in src
+        and "footer-not-website-url-only" in src
+        and "side-margin-cramped" in src and "spacing-cramped" in src,
+        content.get("path", ""))
     _blob = " ".join([f.get("Title", ""), f.get("Intro", "")]
                      + f.get("Benefits", [])).lower() if f else ""
     add("table: no fake fully-funded claim",

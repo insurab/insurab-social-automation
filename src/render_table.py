@@ -11,7 +11,8 @@ professional palette per opportunity (navy/teal/deep green/
 burgundy only, no purple/lavender/pastel), NO handle,
 Insurab ICON only top-right in the hero row like Khalid's
 Stanford reference (no full logo text, no stat badge), specific
-keyword, exact path.
+keyword, footer website URL only
+(https://insurab.com; exact article link stays in caption).
 Facts come only from create_post.build_table_content().
 """
 import hashlib
@@ -65,11 +66,11 @@ CSS = """
 *{margin:0;padding:0;box-sizing:border-box;font-family:Poppins,sans-serif}
 body{background:#ddd}
 .slide{width:1080px;height:1350px;position:relative;overflow:hidden;
-  background:var(--slide-bg);color:#1a1a2e;padding:72px 64px;
+  background:var(--slide-bg);color:#1a1a2e;padding:84px 88px;
   display:flex;flex-direction:column;justify-content:center}
 .frame{position:absolute;inset:40px;border:10px solid var(--accent);
   border-radius:8px;pointer-events:none;z-index:6}
-.hero{display:grid;grid-template-columns:252px minmax(0,1fr) 204px;gap:22px;
+.hero{display:grid;grid-template-columns:240px minmax(0,1fr) 180px;gap:26px;
   align-items:center}
 .logo-icon{width:120px;height:120px;display:block;justify-self:center;
   border-radius:38px;background:none}
@@ -78,9 +79,9 @@ body{background:#ddd}
   border-radius:18px;display:flex;align-items:center;justify-content:center;
   box-shadow:0 8px 24px rgba(22,19,14,.10)}
 .tag-tile svg{width:52px;height:52px}
-.tag-text{font-weight:700;font-size:27px;line-height:1.25;color:var(--accent);white-space:nowrap}
+.tag-text{font-weight:700;font-size:26px;line-height:1.25;color:var(--accent);white-space:nowrap}
 .org-card{background:#fff;border:3px solid var(--line);border-radius:34px;
-  min-height:205px;display:flex;flex-direction:column;align-items:center;
+  min-height:195px;display:flex;flex-direction:column;align-items:center;
   justify-content:center;gap:2px;padding:14px 20px 18px;text-align:center}
 .org-card .mini-graphic{width:155px;height:138px;position:relative}
 .org-card .mini-graphic svg{width:100%;height:100%}
@@ -89,32 +90,32 @@ body{background:#ddd}
 .org-sub{font-size:19px;font-weight:600;letter-spacing:2.5px;
   text-transform:uppercase;color:#6b7280}
 .redline{text-align:center;color:#b01820;font-weight:700;font-size:33px;
-  margin-top:18px;white-space:nowrap;overflow:hidden}
+  margin-top:22px;white-space:nowrap;overflow:hidden}
 h1{text-align:center;color:var(--accent);font-weight:700;font-size:60px;
-  line-height:1.12;margin-top:8px}
+  line-height:1.15;margin-top:12px}
 h1 .title-line{display:block;white-space:nowrap}
-.table{margin-top:22px;border:4px solid var(--accent);border-radius:22px;
+.table{margin-top:26px;border:4px solid var(--accent);border-radius:22px;
   overflow:hidden;background:#fff}
-.trow{display:grid;grid-template-columns:252px 1fr;min-height:70px}
+.trow{display:grid;grid-template-columns:244px 1fr;min-height:68px}
 .trow + .trow{border-top:2px solid var(--line)}
 .tlabel{background:var(--tint);color:var(--accent);font-weight:700;
-  font-size:28px;display:flex;align-items:center;padding:10px 26px;
+  font-size:27px;display:flex;align-items:center;padding:12px 28px;
   white-space:nowrap;overflow:hidden}
-.tvalue{background:#fff;color:#1a1a2e;font-weight:500;font-size:29px;
-  display:flex;align-items:center;padding:10px 26px;white-space:nowrap;
+.tvalue{background:#fff;color:#1a1a2e;font-weight:500;font-size:28px;
+  display:flex;align-items:center;padding:12px 28px;white-space:nowrap;
   overflow:hidden}
 .trow.deadline .tlabel{background:#fde0c4;color:#8a3b0f}
 .trow.deadline .tvalue{background:#fef3e8;font-weight:700}
-.footer{margin-top:18px;text-align:center}
+.footer{margin-top:22px;text-align:center}
 .red-bar{width:120px;height:7px;border-radius:4px;background:#b01820;
-  margin:0 auto 16px}
+  margin:0 auto 18px}
 .footer-action{color:var(--accent);font-weight:700;font-size:37px;
   white-space:nowrap;overflow:hidden}
-.footer-link{display:flex;align-items:center;justify-content:center;gap:16px;
-  margin-top:10px}
-.path{font-weight:700;font-size:29px;color:#3c1e1e;white-space:nowrap}
-.kw-pill{background:var(--accent);color:#fff;font-weight:700;font-size:24px;
-  border-radius:999px;padding:9px 24px;white-space:nowrap}
+.footer-link{display:flex;align-items:center;justify-content:center;gap:20px;
+  margin-top:12px}
+.path{font-weight:700;font-size:32px;color:#3c1e1e;white-space:nowrap}
+.kw-pill{background:var(--accent);color:#fff;font-weight:700;font-size:25px;
+  border-radius:999px;padding:10px 26px;white-space:nowrap}
 .flag-badge{display:inline-flex;vertical-align:middle}
 .flag-badge svg{width:44px;height:30px;border-radius:6px}
 """
@@ -164,8 +165,9 @@ def render_table_poster(f, content, outdir, country="", url=""):
                   52 if _longest <= 30 else 48 if _longest <= 33 else
                   44 if _longest <= 36 else 40)
     f["_title_font_size"] = title_size
-    path_len = len("insurab.com" + content["path"])
-    path_size = 29 if path_len <= 36 else 25 if path_len <= 44 else 22
+    # Footer shows website URL only (Khalid 2026-12-21); the exact
+    # article link stays in the caption, never on the poster.
+    footer_url = "https://insurab.com"
     # Neutral label tint / row line; deadline peach + red stay fixed.
     tint = palette["tint"]
     line = palette["line"]
@@ -191,7 +193,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
     <div class="red-bar"></div>
     <div class="footer-action">{esc(table['footer'])}</div>
     <div class="footer-link">
-      <span class="path" style="font-size:{path_size}px">insurab.com{esc(content['path'])}</span>
+      <span class="path">{footer_url}</span>
       <span class="kw-pill">comment {esc(content['keyword'])}</span>
     </div>
   </div>
@@ -259,7 +261,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
           const hero = slide.querySelector('.hero');
           if (icon && org && hero) {
             const ir = icon.getBoundingClientRect();
-            const colLeft = org.getBoundingClientRect().right + 22;
+            const colLeft = org.getBoundingClientRect().right + 26;
             const colRight = hero.getBoundingClientRect().right;
             const colCentre = (colLeft + colRight) / 2;
             const iconCentre = (ir.left + ir.right) / 2;
@@ -280,6 +282,27 @@ def render_table_poster(f, content, outdir, country="", url=""):
           if (tbl && foot && tbl.getBoundingClientRect().bottom >
               foot.getBoundingClientRect().top - 8)
             bad.push('table-footer-overlap');
+          // Equal side margins inside frame (content not cramped
+          // against frame line) + breathing room between sections.
+          if (tbl && hero) {
+            const frameInnerL = sr.left + 50, frameInnerR = sr.right - 50;
+            const leftGap = tbl.getBoundingClientRect().left - frameInnerL;
+            const rightGap = frameInnerR - tbl.getBoundingClientRect().right;
+            if (Math.abs(leftGap - rightGap) > 4)
+              bad.push('side-margin-unequal:' + Math.round(leftGap) + '/' + Math.round(rightGap));
+            if (leftGap < 28 || rightGap < 28)
+              bad.push('side-margin-cramped:' + Math.round(leftGap) + '/' + Math.round(rightGap));
+          }
+          const red = slide.querySelector('.redline');
+          const h1 = slide.querySelector('h1');
+          const gap = (a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().bottom;
+          if (hero && red && gap(hero, red) < 16) bad.push('spacing-cramped:hero-redline');
+          if (red && h1 && gap(red, h1) < 8) bad.push('spacing-cramped:redline-title');
+          if (h1 && tbl && gap(h1, tbl) < 20) bad.push('spacing-cramped:title-table');
+          if (tbl && foot && gap(tbl, foot) < 16) bad.push('spacing-cramped:table-footer');
+          const pathEl = slide.querySelector('.path');
+          if (!pathEl || pathEl.textContent.trim() !== 'https://insurab.com')
+            bad.push('footer-not-website-url-only');
           return [...new Set(bad)];
         }""")
         f["_visual_qa"] = bad
