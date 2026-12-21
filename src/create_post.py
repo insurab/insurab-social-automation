@@ -1866,7 +1866,12 @@ def build_table_content(f):
     if is_list_article(f):
         deadline = list_range_display(f)
     elif _deadline_date(f):
-        deadline = fmt_date(re.split(r"\s*\(", f.get("Deadline", ""))[0])
+        # Candidate deadline only on the poster (UNESCO nomination
+        # date is separate, in caption/dates slide): first sentence,
+        # no "for candidates" tail, keep stated time/timezone.
+        _first = re.split(r"\.\s+", f.get("Deadline", ""))[0]
+        _first = re.sub(r"\s+for candidates$", "", _first.strip(), flags=re.I)
+        deadline = fmt_date(re.split(r"\s*\(", _first)[0])
     elif deadline_display(f) == "SELF-PACED":
         deadline = "No deadline, open now"
     elif f.get("Deadline"):
@@ -2129,8 +2134,8 @@ def qa_checklist_table(content, f=None):
     _issues = validate_content(content)
     if f:
         for line in caption(f, content["keyword"]).splitlines():
-            if line.strip() and validate_line(line, 220):
-                _issues.append(f"caption: {validate_line(line, 220)}: {line!r}")
+            if line.strip() and validate_line(line, 420):
+                _issues.append(f"caption: {validate_line(line, 420)}: {line!r}")
             if re.search(r"\barticles?\b|comment this|i.ll dm|full guide",
                          line, re.I):
                 _issues.append(f"caption: article/guide/unprofessional: {line!r}")
@@ -2174,7 +2179,7 @@ def qa_checklist_table(content, f=None):
             rows[-1][1] == list_range_display(f), rows[-1][1])
     elif f and _deadline_date(f):
         add("table: deadline date matches article",
-            fmt_date(re.split(r"\s*\(", f.get("Deadline", ""))[0]) in rows[-1][1],
+            _deadline_date(f).strftime("%d %b %Y").lstrip("0") in rows[-1][1],
             rows[-1][1])
     if f and is_course_list(f):
         add("table: course deadline honest (no deadline, open now)",
@@ -2281,6 +2286,8 @@ def qa_checklist_table(content, f=None):
             and f"Comment {content['keyword'].upper()}" in cap
             and "is not affiliated with" in cap
             and "full guide" not in cap.lower(), cap[:160])
+        add("caption: Khalid style structure + line breaks (all styles)",
+            _caption_structure_ok(cap, content["keyword"]), cap[:200])
     return checks
 
 def qa_checklist(content, f=None):
@@ -2297,13 +2304,18 @@ def qa_checklist(content, f=None):
     _issues = validate_content(content)
     if f:  # caption lines are validated too
         for line in caption(f, content["keyword"]).splitlines():
-            if line.strip() and validate_line(line, 220):
-                _issues.append(f"caption: {validate_line(line, 220)}: {line!r}")
+            if line.strip() and validate_line(line, 420):
+                _issues.append(f"caption: {validate_line(line, 420)}: {line!r}")
             if re.search(r"\barticles?\b|comment this|i.ll dm", line, re.I):
                 _issues.append(f"caption: article/unprofessional CTA: {line!r}")
     add("no truncated/duplicated/hedged lines",
         not _issues, "; ".join(_issues))
     tags = [s.get("tag", "") for s in slides]
+    if f:
+        add("caption: Khalid style structure + line breaks (all styles)",
+            _caption_structure_ok(caption(f, content["keyword"]),
+                                  content["keyword"]),
+            caption(f, content["keyword"])[:200])
     add("per-slide tags (Benefits/Eligibility·Documents/Deadlines)",
         tags[1] in ("Benefits", "First deadlines")
         and "Eligibility" in tags[2]
@@ -2816,91 +2828,222 @@ def qa_report(content, f=None):
                      + (f" — {detail}" if detail and not ok else ""))
     return "\n".join(lines)
 
-def caption(f, keyword):
-    if f.get("_style") == "table":
-        title = clean_slide_line(f["Title"], 140) or "Insurab opportunity"
-        if is_course_list(f):
-            _total, _cred = course_counts(f)
-            sentence = (f"{_total} self-paced courses, {_cred} with a free "
-                        f"certificate or badge." if _total and _cred else
-                        clean_slide_line(f.get("What it covers", ""), 120))
-            action = "Enroll Now"
-            tags = ["#FreeCourses", "#AICourses", "#FreeCertificates",
-                    "#OnlineLearning", "#InternationalStudents"]
-        elif is_list_article(f):
-            sentence = (complete_sentence(f.get("Intro", ""), 170)
-                        or clean_slide_line(f.get("What it covers", ""), 120))
-            action = "Check Deadlines"
-            tags = ["#Scholarships2027", "#ScholarshipDeadlines",
-                    "#InternationalStudents", "#Scholarships",
-                    "#Opportunities"]
+def _caption_text(text, max_len=240):
+    """Complete caption text only; never a truncated/hedged line."""
+    t = re.sub(r"\s+", " ", html.unescape(str(text or ""))).strip()
+    t = re.sub(r"\barticles\b", "guides", t, flags=re.I)
+    t = re.sub(r"\barticle\b", "guide", t, flags=re.I)
+    t = re.sub(r"\s+([,.!?;:])", r"\1", t)
+    t = re.sub(r"The pages I checked list no (.+?) requirement\.?$",
+               r"No \1 limit listed.", t)
+    t = t.replace("The pages I checked list", "The guide lists")
+    t = t.replace("The pages I checked do not confirm",
+                  "The guide does not confirm")
+    if not t:
+        return ""
+    if len(t) <= max_len and not validate_line(t, max_len):
+        return t
+    return clean_slide_line(t, max_len)
+
+def _caption_sentence(text, max_len=240):
+    t = _caption_text(text, max_len)
+    if t and not t.endswith((".", "!", "?")):
+        t += "."
+    return t
+
+def _caption_not_covered(f):
+    items = []
+    for item in f.get("Benefits", []):
+        label, sep, rest = str(item).partition(":")
+        if sep and label.strip().lower().startswith("not covered"):
+            sent = _caption_sentence(rest, 220)
+            if sent and sent not in items:
+                items.append(sent)
+    # List items carry their own honest not-covered text.
+    for item in f.get("ListItems", []):
+        if item.get("not_covered"):
+            sent = _caption_sentence(item["not_covered"], 180)
+            if sent and sent not in items:
+                items.append(sent)
+    if items:
+        # Keep the caption readable: first two explicit exclusions.
+        return " ".join(items[:1] if is_list_article(f) else items[:2])
+    blob = " ".join([f.get("What it covers", ""), f.get("Intro", "")]
+                    + f.get("Benefits", [])).lower()
+    if "partially free" in blob:
+        return "the wider path is only partially free."
+    if "not fully funded" in blob:
+        return "this is not fully funded; check what you must pay."
+    return "none stated in the guide."
+
+def _caption_funding(f):
+    if is_course_list(f):
+        total, cred = course_counts(f)
+        if total and cred:
+            base = (f"{total} self-paced courses, {cred} with a free "
+                    f"certificate or badge.")
+        elif total:
+            base = f"{total} self-paced courses."
         else:
-            sentence = (complete_sentence(f.get("Intro", ""), 170)
-                        or clean_slide_line(f.get("What it covers", ""), 120))
-            action = "Apply Now"
-            country = country_of(f).replace(" ", "")
-            tags = ["#Scholarships2027", "#InternationalStudents"]
-            if country:
-                tags.insert(1, f"#StudyIn{country}")
-            tags += ["#Scholarships", "#Opportunities"]
-        if sentence and not sentence.endswith("."):
-            sentence += "."
-        sentence = re.sub(r"\barticles\b", "guides", sentence, flags=re.I)
-        sentence = re.sub(r"\barticle\b", "guide", sentence, flags=re.I)
-        sentence = re.sub(r"\s+([,.])", r"\1", sentence)
-        path = re.sub(r"^https?://[^/]+", "", URL or "").rstrip("/")
-        link = "https://insurab.com" + path if path else "https://insurab.com"
-        return (f"\U0001F393 {title}\n{sentence} \U0001F30D\n"
-                f"\U0001F517 {action}: {link}\n"
-                f"Comment {keyword.upper()}. {CTA_TEXT} 📩\n"
-                f"Insurab is not affiliated with "
-                f"{'the programmes listed' if is_list_article(f) else _org_short(f)}. "
-                f"Details are subject to official terms.\n"
-                + " ".join(tags[:5]))
-    deadline = short_date(f.get("Deadline", "")) if _deadline_date(f) else ""
-    title = clean_slide_line(f["Title"], 140) or "Insurab opportunity"
-    if is_list_article(f):
-        hook = (f"🎓 {title} — {len(f['ListItems'])} deadlines, "
-                f"{list_range_display(f)}.")
-    else:
-        hook = f"🎓 {title}" + (f" — apply by {deadline.title()}." if deadline
-                                else " — self-paced, no deadline."
-                                if deadline_display(f) == "SELF-PACED" else ".")
-    if is_course_list(f):
-        _total, _cred = course_counts(f)
-        sentence = (f"{_total} self-paced courses, {_cred} with a free "
-                    f"certificate or badge." if _total and _cred else
-                    clean_slide_line(f.get("What it covers", ""), 120))
-    else:
-        sentence = (complete_sentence(f.get("Intro", ""), 170)
-                    or clean_slide_line(f.get("What it covers", ""), 120))
-    if sentence and not sentence.endswith("."):
-        sentence += "."
-    sentence = re.sub(r"\barticles\b", "guides", sentence, flags=re.I)
-    sentence = re.sub(r"\barticle\b", "guide", sentence, flags=re.I)
-    sentence = re.sub(r"\s+([,.])", r"\1", sentence)
-    country = country_of(f).replace(" ", "")
-    if is_course_list(f):
-        tags = ["#FreeCourses", "#AICourses", "#FreeCertificates",
-                "#OnlineLearning", "#InternationalStudents"]
+            _first_benefit = next((str(x).partition(":")[2].strip()
+                                   for x in f.get("Benefits", [])
+                                   if not str(x).lower().startswith(
+                                       "not covered")), "")
+            base = _caption_sentence(f.get("What it covers", ""), 200) or \
+                _caption_sentence(_first_benefit, 220)
     elif is_list_article(f):
-        tags = ["#Scholarships2027", "#ScholarshipDeadlines",
-                "#InternationalStudents", "#Scholarships", "#Opportunities"]
+        base = ("Coverage varies by award. Check each scholarship "
+                "for tuition, stipend and housing.")
     else:
-        tags = ["#FullyFundedScholarship", "#Scholarships2027"]
-        if country:
-            tags.append(f"#StudyIn{country}")
-        tags += ["#InternationalStudents", "#Scholarships"]
-    credit = ""  # designed graphics only: no photo credit
-    nom = nomination_date(f)
-    nom_line = ""
-    if nom and _deadline_date(f):
-        nom_line = (f"📅 Candidates apply by "
-                    f"{_deadline_date(f).strftime('%d %b %Y').lstrip('0')}. "
-                    f"National Commissions nominate by "
-                    f"{nom.strftime('%d %b %Y').lstrip('0')}.\n")
-    return (f"{hook}\n{sentence}\n{nom_line}"
-            f"Comment {keyword.upper()}. {CTA_TEXT} 📩{credit}\n\n" + " ".join(tags[:5]))
+        covers = _caption_text(f.get("What it covers", ""), 240)
+        if covers:
+            base = covers[0].upper() + covers[1:]
+            money = _money_fact(f)
+            # Name the main amount, not only "monthly allowance".
+            _amt = re.search(r"[\d,]{3,}", money or "")
+            if money and money.split(" a ")[0].lower() not in base.lower() \
+                    and not (_amt and _amt.group(0) in base):
+                base = re.sub(r"\b(monthly allowance|stipend|allowance)\b",
+                              rf"\1 ({money})", base, count=1, flags=re.I)
+                if money.lower() not in base.lower():
+                    base = base.rstrip(".") + f", {money}."
+            base = _caption_sentence(base, 280)
+        else:
+            labels = []
+            for item in f.get("Benefits", []):
+                label, sep, _rest = str(item).partition(":")
+                if sep and not label.strip().lower().startswith("not covered"):
+                    label = label.strip()
+                    if label and label.lower() not in [x.lower() for x in labels]:
+                        labels.append(label)
+            base = _caption_sentence(", ".join(labels[:6]), 240) if labels else ""
+    if not base:
+        base = "Funding details are in the guide."
+    return f"{base} Not covered: {_caption_not_covered(f)}"
+
+def _caption_deadline(f):
+    if is_list_article(f):
+        rng = list_range_display(f)
+        return (f"{rng}. Check each scholarship deadline and time zone."
+                if rng else "Check each scholarship deadline and time zone.")
+    if deadline_display(f) == "SELF-PACED":
+        return "None stated (self-paced)"
+    raw = _caption_text(fmt_date(f.get("Deadline", "")), 240)
+    if raw:
+        if _deadline_date(f) and not re.search(
+                r"\b(UTC|GMT|CET|CEST|EST|EDT|PST|PDT|JST|KST|IST|GST|"
+                r"Paris time|Japan time|UK time|local time|time zone)\b",
+                raw, re.I):
+            raw = raw.rstrip(".") + " (time zone not stated)"
+        return raw
+    return "Not stated in the guide"
+
+def _caption_org(f):
+    if is_list_article(f):
+        return "the organisations listed"
+    host = re.sub(r"\s+", " ", f.get("Host", "")).strip()
+    # "UNESCO and the Government of China, at selected Chinese
+    # universities" -> credit the organisations, not the venue tail.
+    host = re.split(r",\s+at\s+|\s+at selected\s+", host, flags=re.I)[0].strip()
+    if host:
+        return _caption_text(host, 90).rstrip(".")
+    blob = f.get("Title", "") + " " + f.get("Intro", "")
+    for name in ("Google", "Microsoft", "IBM", "Amazon", "Meta",
+                 "Harvard", "Stanford", "UNESCO", "United Nations"):
+        if re.search(rf"\b{re.escape(name)}\b", blob):
+            return name
+    return "the provider listed"
+
+def _caption_structure_ok(cap, keyword):
+    lines = (cap or "").splitlines()
+    if len(lines) != 10:
+        return False
+    prefixes = ["🎓 ", None, "🎓 Level: ", "💰 Funding: ",
+                "🌍 Eligibility: ", "📅 Deadline: ",
+                "🔗 Details & Application: Link in Bio or visit: "
+                "https://insurab.com",
+                f"Comment {keyword.upper()}. {CTA_TEXT} 📩",
+                "Credit: ", "#"]
+    for line, prefix in zip(lines, prefixes):
+        if prefix and not line.startswith(prefix):
+            return False
+        if not line.strip():
+            return False
+    return ("Not covered:" in lines[3]
+            and "Disclaimer: Insurab is not affiliated with" in lines[8]
+            and "subject to official terms." in lines[8])
+
+def caption(f, keyword):
+    """Khalid caption style (2026-12-21), same for every style:
+    title / intro / Level / Funding + Not covered / Eligibility /
+    Deadline / Details link / Comment keyword / Credit + Disclaimer /
+    hashtags. Exact line breaks as his Google course example.
+    Facts only from the guide; nothing invented."""
+    title = _caption_text(f.get("Title", ""), 140) or "Insurab opportunity"
+    tail = _caption_text(f.get("TitleTail", ""), 80)
+    if tail and tail.lower() not in title.lower():
+        title = f"{title} | {tail}"
+    intro = complete_sentence(f.get("Intro", ""), 240) \
+        or _caption_sentence(f.get("What it covers", ""), 200) \
+        or "Full details are in the guide."
+    intro = re.sub(r"\barticles\b", "guides", intro, flags=re.I)
+    intro = re.sub(r"\barticle\b", "guide", intro, flags=re.I)
+    intro = re.sub(r"\s+([,.!?;:])", r"\1", intro)
+    level = _caption_text(f.get("Level", ""), 140)
+    if not level:
+        level = ("Course" if is_course_list(f)
+                 else "Scholarships" if is_list_article(f)
+                 else type_of(f).title())
+    eligibility = _caption_text(f.get("Who can apply", ""), 240)
+    if not eligibility and f.get("Eligibility"):
+        first = str(f["Eligibility"][0])
+        _label, sep, rest = first.partition(":")
+        eligibility = _caption_text(rest if sep else first, 240)
+    if not eligibility:
+        eligibility = ("Learners worldwide" if is_course_list(f)
+                       else "Check the guide for who can apply")
+    path = re.sub(r"^https?://[^/]+", "", URL or "").rstrip("/")
+    link = "https://insurab.com" + path if path else "https://insurab.com"
+    org = _caption_org(f)
+    country = country_of(f)
+    credit_org = org
+    if country and country.lower() not in org.lower() \
+            and not is_list_article(f):
+        credit_org = f"{org}, {country}"
+    disclaimer_org = ("the programmes listed" if is_list_article(f) else org)
+    year_m = re.search(r"\b(20\d{2})\b", title) or (
+        re.search(r"\b(20\d{2})\b", f.get("Deadline", "")))
+    year = year_m.group(1) if year_m else ""
+    tags = ["#scholarships"]
+    if country:
+        tags.append("#" + re.sub(r"[^a-z0-9]", "", country.lower()))
+    tags += ["#studyabroad"]
+    if is_course_list(f):
+        tags += ["#freecourses", "#onlinelearning"]
+    elif is_list_article(f):
+        tags += ["#scholarshipdeadlines", "#opportunities"]
+    else:
+        tags += ["#" + re.sub(r"[^a-z0-9]", "", keyword.lower()),
+                 "#internationalstudents", "#opportunities"]
+    if year:
+        tags.append("#" + year)
+    # De-duplicate, keep Khalid's lower-case hashtag style.
+    tags = list(dict.fromkeys(t for t in tags if len(t) > 1))[:8]
+    lines = [
+        f"🎓 {title}",
+        intro,
+        f"🎓 Level: {level}",
+        f"💰 Funding: {_caption_funding(f)}",
+        f"🌍 Eligibility: {eligibility}",
+        f"📅 Deadline: {_caption_deadline(f)}",
+        f"🔗 Details & Application: Link in Bio or visit: {link}",
+        f"Comment {keyword.upper()}. {CTA_TEXT} 📩",
+        f"Credit: {credit_org}. Disclaimer: Insurab is not affiliated "
+        f"with {disclaimer_org}. Eligibility, benefits and deadlines "
+        f"are subject to official terms.",
+        " ".join(tags),
+    ]
+    return "\n".join(lines)
 
 def render_carousel(f, outdir="out", style="carousel"):
     import subprocess
