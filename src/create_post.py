@@ -1530,7 +1530,7 @@ def qa_checklist(content, f=None):
                     and all(_hook_lines)
                     and " ".join(_hook_lines) == " ".join(
                         hook.replace("[[", "").replace("]]", "").lower().split())
-                    and 72 <= hook_font_size(hook) <= 118)
+                    and 64 <= hook_font_size(hook, base=142, width=620) <= 142)
     except Exception:
         _hook_lines, _hook_ok = [], False
     add("v26 hook balanced 3 lines, auto-fit, highlight preserved (both styles)",
@@ -1541,8 +1541,8 @@ def qa_checklist(content, f=None):
         and "balanced_hook_html(text, mark_numeric_only=True)" in c2_all_src
         and "h1 .hook-line{display:block;white-space:nowrap}" in css_src
         and "h1 .hook-line{display:block;white-space:nowrap}" in c2_all_src
-        and "--hook-size:{hook_font_size(hook_text)}px" in css_src
-        and "--hook-size:{hook_font_size(hook_text)}px" in c2_all_src
+        and "hook_font_size(hook_text, base=142, width=620) if cover_variant == 0" in css_src
+        and "hook_font_size(hook_text, base=142, width=620) if cover_variant == 0" in c2_all_src
         and "hook-line-overflow" in css_src
         and "hook-line-overflow" in c2_all_src,
         " / ".join(_hook_lines))
@@ -1638,6 +1638,53 @@ def qa_checklist(content, f=None):
         and "['.cta-card','.foot']" in css_src
         and "['.cta-card','.foot']" in c2_all_src,
         f"big={_cta_big_size(css_src)}/{_cta_big_size(c2_all_src)}")
+    # v29 arch big-title + certificate cards: rotating variant
+    # only (cover_variant 0, ~1 in 3), never every opportunity.
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from render_visual import certificate_cards_html, cover_variant_for
+        _cv = (f or {}).get("_cover_variant")
+        _samples = [cover_variant_for(f"https://insurab.com/sample-{k}/",
+                                      f"Sample {k}", "carousel2")
+                    for k in range(30)]
+        _arch_share = _samples.count(0) / len(_samples)
+        _cert_html = certificate_cards_html(f) if f else ""
+        _cert_ok = True
+        if f and is_course_list(f) and _cv == 0:
+            _cert_ok = ('class="cert-cards"' in _cert_html
+                        and 'class="cert-ribbon"' in _cert_html
+                        and _cert_html.count('class="cert-card"') >= 2)
+        if f and not is_course_list(f):
+            _cert_ok = _cert_html == ""
+        _v29_ok = (0.1 <= _arch_share <= 0.6 and _cert_ok
+                   and _cv in (None, 0, 1, 2))
+        _v29_detail = f"cover_variant={_cv} arch_share={_arch_share:.2f}"
+    except Exception as _exc:
+        _v29_ok, _v29_detail = False, str(_exc)
+    add("v29 arch big-title + cert cards rotating variant only, subline serif mix (both styles)",
+        _v29_ok
+        and "def cover_variant_for" in css_src
+        and "def subline_mix_html" in css_src
+        and "def certificate_cards_html" in css_src
+        and "arch=(cover_variant == 0)" in css_src
+        and "arch=(cover_variant == 0)" in c2_all_src
+        and 'certificate_cards_html(f) if cover_variant == 0' in css_src
+        and 'certificate_cards_html(f) if cover_variant == 0' in c2_all_src
+        and ".hero.cover-v29.designed-graphic.arch-graphic{" in css_src.replace(" ", "")
+        and ".hero.cover-v29.designed-graphic.arch-graphic{" in c2_all_src.replace(" ", "")
+        and "border-radius:999px999px34px34px" in css_src.replace(" ", "")
+        and "border-radius:999px999px34px34px" in c2_all_src.replace(" ", "")
+        and ".sub.sub-serif{font-family:SerifIt" in css_src.replace(" ", "")
+        and ".sub.sub-serif{font-family:SerifIt" in c2_all_src.replace(" ", "")
+        and ".cert-cards{display:flex" in css_src.replace(" ", "")
+        and ".cert-cards{display:flex" in c2_all_src.replace(" ", "")
+        and ".cert-ribbon{" in css_src.replace(" ", "")
+        and "background:#b42318" in css_src.replace(" ", "")
+        and "data-arch-graphic" in css_src
+        and "cover-classic" in css_src and "cover-classic" in c2_all_src
+        and "fetch_real_photos" not in css_src
+        and 'class="photo' not in css_src,
+        _v29_detail)
     add("v12 decor rotation (blob/cert/sticker, no skyline/arch)",
         "def decor_for" in css_src and ".blob{" in css_src
         and ".cert{" in css_src and "skyline_svg" not in css_src

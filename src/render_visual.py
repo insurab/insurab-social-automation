@@ -60,6 +60,37 @@ def decor_for(url, title=""):
     return decor
 
 
+def cover_variant_for(url, title="", style="carousel"):
+    """v29 cover variant rotation: 0 = arch big-title (+ certificate
+    cards for course/list), 1/2 = classic bottom-graphic covers.
+    Arch style is sometimes only, not every opportunity."""
+    key = ((url or title or "insurab").strip().lower()
+           + "|cover-v29|" + (style or "carousel"))
+    return int(hashlib.sha256(key.encode()).hexdigest(), 16) % 3
+
+
+def subline_mix_html(sub):
+    """Cover subline: bold sans lead + italic serif accent tail.
+    Text is preserved exactly; only typography changes."""
+    text = clean(sub)
+    if not text:
+        return ""
+    sentences = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)
+    if len(sentences) == 2 and sentences[1]:
+        lead, tail = sentences
+    elif "," in text:
+        lead, tail = text.split(",", 1)
+        lead, tail = lead + ",", tail.strip()
+    else:
+        words = text.split()
+        cut = max(1, len(words) - 3)
+        lead, tail = " ".join(words[:cut]), " ".join(words[cut:])
+    if not tail:
+        return f"<strong>{esc(lead)}</strong>"
+    return (f"<strong>{esc(lead)}</strong> "
+            f'<span class="sub-serif">{esc(tail)}</span>')
+
+
 def highlight_for(accent_hex):
     """Harmonious marker highlight: warm editorial gold for every accent.
     The serif accent word carries the accent colour; the marker stays a
@@ -284,7 +315,7 @@ def _g_icon_cta(kind):
         return _g_cap(58,110,1.0)+_g_plane(190,300,.82)
     return None
 
-def designed_graphic_html(kind, side="right", country="", cta=False, label=""):
+def designed_graphic_html(kind, side="right", country="", cta=False, label="", arch=False):
     """Professional inline SVG only. No people, no stock/building photo."""
     labels={"ai-course":"AI + CERTIFICATE","course":"ONLINE COURSE","lab":"RESEARCH LAB","internship":"INTERNSHIP","medical":"HEALTH","space":"SPACE","engineering":"ENGINEERING","business":"BUSINESS","law":"LAW + POLICY","climate":"CLIMATE","scholarship":"STUDY ABROAD","opportunity":"OPPORTUNITY"}
     motif=_g_icon_cta(kind) if cta else _g_icon(kind)
@@ -294,8 +325,11 @@ def designed_graphic_html(kind, side="right", country="", cta=False, label=""):
         motif=motif+'<g transform="translate(392 392)"><circle r="46" fill="#ffd23f" stroke="#16130e" stroke-width="7"/><path d="M-22 2l16 16 30-34" fill="none" stroke="#16130e" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></g>'
     chip_label=esc(label or labels.get(kind,"OPPORTUNITY"))
     variant = "cta" if cta else "cover"
-    return f"""<div class="designed-graphic graphic-{side}" data-graphic="{esc(kind)}" data-graphic-variant="{variant}" aria-hidden="true">
-    <svg viewBox="0 0 460 520" role="img" aria-label="Designed {esc(kind)} graphic">
+    arch_cls = " arch-graphic" if arch else ""
+    arch_attr = ' data-arch-graphic="true"' if arch else ""
+    view_box = "0 0 460 520"
+    return f"""<div class="designed-graphic graphic-{side}{arch_cls}" data-graphic="{esc(kind)}" data-graphic-variant="{variant}"{arch_attr} aria-hidden="true">
+    <svg viewBox="{view_box}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Designed {esc(kind)} graphic">
     <circle cx="232" cy="262" r="205" fill="__ACCENT__" opacity=".13"/>
     <circle cx="232" cy="262" r="205" fill="none" stroke="__ACCENT__" stroke-width="4" stroke-dasharray="4 16" opacity=".55"/>
     <circle cx="70" cy="92" r="18" fill="#ffd23f"/><circle cx="402" cy="150" r="12" fill="__ACCENT__"/>
@@ -303,6 +337,47 @@ def designed_graphic_html(kind, side="right", country="", cta=False, label=""):
     {motif}
     <g transform="translate(230 478)"><rect x="-132" y="-27" width="264" height="54" rx="27" fill="#16130e"/><text y="8" text-anchor="middle" font-family="Inter,sans-serif" font-size="23" font-weight="900" letter-spacing="3" fill="#f7f1e3">{chip_label}</text></g>
     </svg></div>"""
+
+
+def certificate_cards_html(f):
+    """v29 course/list cover: small designed certificate cards with
+    REAL related subject names detected in the article facts only.
+    No provider names or provider claims are shown."""
+    if not _is_course_article(f):
+        return ""
+    courses = " ".join(str(c.get("course", "")) for c in f.get("CourseList", []))
+    blob = " ".join([str(f.get(k, "")) for k in
+                     ("Title", "What it covers", "Intro", "Level")] + [courses]).lower()
+    subjects = [
+        (r"prompt engineering|prompting", "prompt engineering"),
+        (r"machine learning", "machine learning"),
+        (r"generative ai|genai", "generative ai"),
+        (r"artificial intelligence|\bai\b", "artificial intelligence"),
+        (r"python|programming|coding", "python coding"),
+        (r"data science|data analysis|analytics", "data science"),
+        (r"deep learning|neural", "deep learning"),
+        (r"computer vision", "computer vision"),
+        (r"natural language|\bnlp\b|language model", "language models"),
+        (r"business|marketing|management", "business skills"),
+        (r"design|ux|ui\b", "design skills"),
+        (r"certificate|certification|badge", "certificate skills"),
+        (r"online|self-paced|e-?learning", "online learning"),
+    ]
+    picked = []
+    for pat, label in subjects:
+        if re.search(pat, blob) and label not in picked:
+            picked.append(label)
+        if len(picked) == 3:
+            break
+    if len(picked) < 2:
+        return ""
+    card_label = "certificate" if re.search(r"certificate|certification|badge", blob) else "course"
+    cards = ""
+    for label in picked:
+        cards += (f'<div class="cert-card"><span class="cert-ribbon"></span>'
+                  f'<span class="cert-icon">{row_icon(label + " certificate")}</span>'
+                  f'<b>{esc(label)}</b><span class="cert-label">{card_label}</span></div>')
+    return f'<div class="cert-cards" data-cert-cards="{len(picked)}">{cards}</div>'
 
 
 def mini_graphic_html(kind, context="benefits", country=""):
@@ -427,6 +502,32 @@ h2 .serif{color:__ACCENT__}
 .mini-graphic{position:absolute;z-index:3;right:64px;top:204px;width:138px;height:123px;pointer-events:none}
 .mini-graphic svg{width:100%;height:100%;display:block;overflow:visible}
 
+/* v29 cover: giant stacked hook LEFT, designed graphic in an
+   arch top-right, bold + italic-serif subline. No people/building
+   photo inside the arch - related SVG motif only. */
+.hero.cover-v29 h1{max-width:640px;line-height:.94;letter-spacing:-5px}
+.hero.cover-v29 .eyebrow-row,.hero.cover-v29 .eyebrow{max-width:620px}
+.hero.cover-v29 .sub{max-width:650px;font-size:42px;line-height:1.34}
+.hero.cover-v29 .sub strong{font-weight:880}
+.hero.cover-v29 .sub .sub-serif{font-family:SerifIt,serif;font-style:italic;font-weight:700;font-size:1.08em;color:__ACCENT__}
+.hero.cover-v29 .warning{max-width:620px}
+.hero.cover-v29 .designed-graphic.arch-graphic{top:158px;right:64px;left:auto;bottom:auto;width:300px;height:430px;overflow:hidden;border-radius:999px 999px 34px 34px;background:var(--tint2,#eef3fb);border:5px solid __ACCENT__;box-shadow:0 28px 54px rgba(22,19,14,.20)}
+.hero.cover-v29 .arch-graphic svg{width:100%;height:100%;overflow:hidden}
+.hero.cover-v29.arch-variant-1 .arch-graphic{background:__ACCENT__;border-color:__ACCENT__}
+.hero.cover-v29.arch-variant-2 .arch-graphic{transform:rotate(2deg);box-shadow:20px 20px 0 __HL__,0 28px 54px rgba(22,19,14,.18)}
+.hero.cover-v29.side-left .blob,.hero.cover-v29.side-left .cert,.hero.cover-v29.side-left .sticker-cover,.hero.cover-v29.side-left .bignum,.hero.cover-v29.side-left .flag-wrap{align-self:flex-start}
+.slide.compact.hero.cover-v29 h1{font-size:min(104px,var(--hook-size,142px))}
+.slide.compact.hero.cover-v29 .arch-graphic{height:390px}
+/* v29 certificate-card row (course/list covers only) */
+.cert-cards{display:flex;gap:22px;margin-top:auto;z-index:8;position:relative}
+.cert-card{flex:1;min-height:198px;background:#fffdf6;border:3px solid #c9a86a;border-radius:24px;padding:30px 26px 24px;position:relative;overflow:hidden;box-shadow:0 20px 42px rgba(22,19,14,.14);display:flex;flex-direction:column;align-items:flex-start}
+.cert-ribbon{position:absolute;top:22px;right:-46px;width:150px;height:34px;transform:rotate(35deg);background:#b42318;box-shadow:0 8px 18px rgba(22,19,14,.18)}
+.cert-icon{width:64px;height:64px;border-radius:50%;background:__ACCENT__;color:#fff;display:flex;align-items:center;justify-content:center}
+.cert-icon .ricon{width:34px;height:34px}
+.cert-card b{margin-top:18px;font-size:31px;font-weight:880;line-height:1.12;letter-spacing:-.5px;text-transform:lowercase}
+.cert-label{margin-top:auto;padding-top:14px;font-size:19px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase;color:#8a5a18}
+.slide.compact .cert-card{min-height:168px;padding:22px 22px 18px}
+.slide.compact .cert-card b{font-size:27px}
 /* v17 professional inner cards: tint, stripe, icon circle, watermark */
 .row{position:relative;overflow:hidden;background:#fff8ec;border-radius:34px;
  padding:28px 38px 28px 52px;box-shadow:0 16px 34px rgba(22,19,14,.09);
@@ -667,15 +768,15 @@ def hook_plain_lines(text):
     return [" ".join(word for word, _, _ in line) for line in hook_lines(text)]
 
 
-def hook_font_size(text, base=118):
-    """Auto-fit the longest balanced line inside the 952px column."""
+def hook_font_size(text, base=118, width=900):
+    """Auto-fit the longest balanced line inside its column."""
     lines = hook_plain_lines(text)
     if not lines:
         return base
     longest = max(lines, key=_hook_width)
     # Letter-spacing removes roughly .035em per character at display size.
     effective = max(1, _hook_width(longest) - .035 * len(longest))
-    return max(72, min(base, int(900 / effective)))
+    return max(64, min(base, int(width / effective)))
 
 
 def balanced_hook_html(text, mark_numeric_only=False):
@@ -831,7 +932,7 @@ def flag_html(country, big=False):
     if not entry:
         return ""
     code, inner = entry
-    svg = (f'<svg viewBox="0 0 120 80" preserveAspectRatio="xMidYMid slice" '
+    svg = (f'<svg viewBox="0 0 120 80" preserveAspectRatio="xMidYMid meet" '
            f'role="img" aria-label="{esc(country)} flag">{inner}</svg>')
     if big:
         return (f'<div class="flag-wrap"><div class="flag-big">{svg}</div>'
@@ -871,7 +972,7 @@ def eyebrow_html(hook, country=""):
     return f'<div class="eyebrow-row">{pill}{flag}</div>' if flag else pill
 
 
-def cover_slide(f, content, i, n, graphic, country, variant, side="right", decor=0):
+def cover_slide(f, content, i, n, graphic, country, variant, side="right", decor=0, cover_variant=0):
     hook = content["slides"][0]
     title = hook_html(content, country)
     sub = clean(hook.get("sub", ""))
@@ -891,6 +992,11 @@ def cover_slide(f, content, i, n, graphic, country, variant, side="right", decor
         decor_html, bignum = sticker_html(big, side), ""
     elif decor == 3:  # v19 flag sometimes, big circle + country
         decor_html, bignum = flag_html(country, big=True) or sticker_html(big, side), ""
+    # v29 arch + certificate cards are a rotating variant only
+    # (cover_variant 0, roughly 1 in 3), not every opportunity.
+    cert_cards = certificate_cards_html(f) if cover_variant == 0 else ""
+    if cert_cards:
+        decor_html, bignum = cert_cards, ""
     deadline = clean(hook.get("date", ""))
     foot_left = foot_left_for(deadline, cover=True)
     warning = (f'<div class="warning">{esc(clean(hook.get("warning","")))}</div>'
@@ -902,10 +1008,11 @@ def cover_slide(f, content, i, n, graphic, country, variant, side="right", decor
         "hook-long" if plain_len > 34 else ""
     inner = f"""{head(i, n, variant, "")}
 {eyebrow_html(hook, country)}
-<h1 class="{h1_class}" data-hook-lines="{len(lines)}" style="--hook-size:{hook_font_size(hook_text)}px">{title}</h1>
-<div class="sub">{esc(sub)}</div>{scribble_svg()}{warning}{decor_html}{bignum}
+<h1 class="{h1_class}" data-hook-lines="{len(lines)}" style="--hook-size:{hook_font_size(hook_text, base=142, width=620) if cover_variant == 0 else hook_font_size(hook_text)}px">{title}</h1>
+<div class="sub">{subline_mix_html(sub) if cover_variant == 0 else esc(sub)}</div>{scribble_svg()}{warning}{decor_html}{bignum}
 {foot(foot_left, i, n)}"""
-    return (f'<section class="slide hero side-{side} v{variant}">'
+    cover_cls = "cover-v29 arch-variant-0" if cover_variant == 0 else "cover-classic"
+    return (f'<section class="slide hero {cover_cls} side-{side} v{variant}" data-cover-variant="{cover_variant}">'
             f'{confetti_html(f.get("Title",""))}{img}{_wrap(variant, inner)}</section>')
 
 
@@ -1035,9 +1142,11 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     f["_graphic"] = kind
     f["_graphic_side"] = side
     f["_variant"] = variant
-    cover_graphic = designed_graphic_html(kind, side, country)
+    cover_variant = cover_variant_for(url or f.get("ArticleUrl", ""), f.get("Title", ""), "carousel")
+    f["_cover_variant"] = cover_variant
+    cover_graphic = designed_graphic_html(kind, "right" if cover_variant == 0 else side, country, arch=(cover_variant == 0))
     cta_graphic = designed_graphic_html(kind, cta_side, country, cta=True, label="GET THE LINK")
-    print(f"carousel v27 palette={palette['name']} slide_accents={slide_accents(palette)} designed-graphic={kind} decor={decor} variant={variant} accent={accent} highlight={hl} graphic_side={side} cta_side={cta_side} people_photos=none")
+    print(f"carousel v29 cover_variant={cover_variant} arch-graphic={kind} palette={palette['name']} slide_accents={slide_accents(palette)} decor={decor} variant={variant} accent={accent} highlight={hl} graphic_side={side} cta_side={cta_side} people_photos=none")
     slides = content["slides"]
     n = len(slides)
     deadline = clean(slides[0].get("date", ""))
@@ -1045,7 +1154,8 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     for i, s in enumerate(slides, 1):
         if s["type"] == "hook":
             sections.append(cover_slide(f, content, i, n, cover_graphic,
-                                        country, variant, side, decor))
+                                        country, variant, side, decor,
+                                        cover_variant))
         elif s["type"] == "dates":
             sections.append(dates_slide(s, i, n, deadline, variant,
                                         mini=mini_graphic_html(kind, "dates", country)))
@@ -1082,7 +1192,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
             ['.warning','.foot'],['.bigstrip','.foot'],
             ['.blob','.sub'],['.blob','.foot'],['.blob','h1'],
             ['.cert','.sub'],['.cert','.foot'],
-            ['.sticker-cover','.sub'],['.sticker-cover','.foot'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker-cover'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.designed-graphic','.big'],['.designed-graphic','.cta-card'],['.cta-card','.foot'],['.kw','.cta-card'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs']];
+            ['.sticker-cover','.sub'],['.sticker-cover','.foot'],['.cert-cards','.sub'],['.cert-cards','.foot'],['.cert-cards','.arch-graphic'],['.arch-graphic','h1'],['.arch-graphic','.sub'],['.arch-graphic','.eyebrow'],['.arch-graphic','.head'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker-cover'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.designed-graphic','.big'],['.designed-graphic','.cta-card'],['.cta-card','.foot'],['.kw','.cta-card'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs']];
           const bad = [];
           document.querySelectorAll('.slide').forEach((sl, i) => {
             for (const [a, b] of pairs) {

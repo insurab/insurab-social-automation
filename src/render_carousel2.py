@@ -10,8 +10,9 @@ from render_visual import (
     ASSETS, blob_html, cert_html, clean, confetti_html, decor_for,
     designed_graphic_html, esc, eyebrow_html, flag_html,
     file_url, foot, foot_left_for, graphic_kind_for, graphic_side_for,
-    apply_palette_to_section, balanced_hook_html, head, highlight_for,
-    hook_font_size, palette_for, slide_accents,
+    apply_palette_to_section, balanced_hook_html, certificate_cards_html,
+    cover_variant_for, head, highlight_for,
+    hook_font_size, palette_for, slide_accents, subline_mix_html,
     hook_plain_lines, mini_graphic_html, row_icon, scribble_svg,
     sticker_html)
 
@@ -124,6 +125,30 @@ h2{max-width:720px;font-size:92px;line-height:1;font-weight:900;letter-spacing:-
 .compact .rtext p{font-size:36px}
 .compact .date-row .when{font-size:40px}
 .compact .sub{font-size:36px}
+/* v29 cover: giant stacked hook LEFT, arch graphic top-right,
+   bold + italic-serif subline, certificate cards for courses */
+.hero.cover-v29 h1{max-width:640px;line-height:.94;letter-spacing:-3.5px}
+.hero.cover-v29 .eyebrow-row,.hero.cover-v29 .eyebrow{max-width:620px}
+.hero.cover-v29 .sub{max-width:650px;font-size:42px;line-height:1.34}
+.hero.cover-v29 .sub strong{font-weight:880}
+.hero.cover-v29 .sub .sub-serif{font-family:SerifIt,serif;font-style:italic;font-weight:700;font-size:1.08em;color:__ACCENT__}
+.hero.cover-v29 .warning{max-width:620px}
+.hero.cover-v29 .designed-graphic.arch-graphic{top:158px;right:64px;left:auto;bottom:auto;width:300px;height:430px;overflow:hidden;border-radius:999px 999px 34px 34px;background:var(--tint2,#eef3fb);border:5px solid __ACCENT__;box-shadow:0 28px 54px rgba(22,19,14,.20)}
+.hero.cover-v29 .arch-graphic svg{width:100%;height:100%;overflow:hidden}
+.hero.cover-v29.arch-variant-1 .arch-graphic{background:__ACCENT__;border-color:__ACCENT__}
+.hero.cover-v29.arch-variant-2 .arch-graphic{transform:rotate(2deg);box-shadow:20px 20px 0 __HL__,0 28px 54px rgba(22,19,14,.18)}
+.hero.cover-v29 .decor-row{justify-content:flex-start}
+.compact.hero.cover-v29 h1{font-size:min(104px,var(--hook-size,142px))}
+.compact.hero.cover-v29 .arch-graphic{height:390px}
+.cert-cards{display:flex;gap:22px;margin-top:auto;z-index:8;position:relative}
+.cert-card{flex:1;min-height:198px;background:#fffdf6;border:3px solid #c9a86a;border-radius:24px;padding:30px 26px 24px;position:relative;overflow:hidden;box-shadow:0 20px 42px rgba(22,19,14,.14);display:flex;flex-direction:column;align-items:flex-start}
+.cert-ribbon{position:absolute;top:22px;right:-46px;width:150px;height:34px;transform:rotate(35deg);background:#b42318;box-shadow:0 8px 18px rgba(22,19,14,.18)}
+.cert-icon{width:64px;height:64px;border-radius:50%;background:__ACCENT__;color:#fff;display:flex;align-items:center;justify-content:center}
+.cert-icon .ricon{width:34px;height:34px}
+.cert-card b{margin-top:18px;font-size:31px;font-weight:880;line-height:1.12;letter-spacing:-.5px;text-transform:lowercase}
+.cert-label{margin-top:auto;padding-top:14px;font-size:19px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase;color:#8a5a18}
+.compact .cert-card{min-height:168px;padding:22px 22px 18px}
+.compact .cert-card b{font-size:27px}
 /* v19 flag + confetti cover decor */
 .eyebrow-row{display:flex;align-items:center;gap:18px;z-index:8;position:relative;margin-top:40px}
 .eyebrow-row .eyebrow{margin-top:0}
@@ -176,7 +201,7 @@ def _decor_html(decor, hook, side, country=""):
 
 
 
-def cover_slide(f, content, i, n, graphic, side, decor, country=""):
+def cover_slide(f, content, i, n, graphic, side, decor, country="", cover_variant=0):
     hook = content["slides"][0]
     title = _hook_html(content)
     hook_text = (hook.get("hook") or {}).get("text") or hook.get("pill", "")
@@ -188,13 +213,17 @@ def cover_slide(f, content, i, n, graphic, side, decor, country=""):
                if hook.get("warning") else "")
     deadline = clean(hook.get("date", ""))
     foot_left = foot_left_for(deadline, cover=True)
+    # v29 arch + certificate cards rotating variant only (0)
+    cert_cards = certificate_cards_html(f) if cover_variant == 0 else ""
+    decor_block = cert_cards or _decor_html(decor, hook, side, country)
     inner = f"""{head(i, n, 0, "")}
 {eyebrow_html(hook, country)}
-<h1 class="{h1_class}" data-hook-lines="{len(lines)}" style="--hook-size:{hook_font_size(hook_text)}px">{title}</h1>
-<div class="sub">{esc(clean(hook.get("sub", "")))}</div>{scribble_svg()}{warning}
-{_decor_html(decor, hook, side, country)}
+<h1 class="{h1_class}" data-hook-lines="{len(lines)}" style="--hook-size:{hook_font_size(hook_text, base=142, width=620) if cover_variant == 0 else hook_font_size(hook_text)}px">{title}</h1>
+<div class="sub">{subline_mix_html(hook.get("sub", "")) if cover_variant == 0 else esc(clean(hook.get("sub", "")))}</div>{scribble_svg()}{warning}
+{decor_block}
 {foot(foot_left, i, n)}"""
-    return (f'<section class="slide hero side-{side}">'
+    cover_cls = "cover-v29 arch-variant-0" if cover_variant == 0 else "cover-classic"
+    return (f'<section class="slide hero {cover_cls} side-{side}" data-cover-variant="{cover_variant}">'
             f'{confetti_html(f.get("Title",""))}{graphic}{inner}</section>')
 
 
@@ -268,7 +297,7 @@ OVERLAP_JS = """() => {
   const pairs = [['.rows','.docs'],['.docs','.foot'],['.rows','.foot'],
     ['.head','h1'],['.head','h2'],['.head','.eyebrow'],['h2','.rows'],
     ['.saveprompt','.foot'],['.warning','.foot'],['.decor-row','.foot'],
-    ['.decor-row','.sub'],['.decor-row','h1'],['.kw','.foot'],['.path','.foot'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker'],['.designed-graphic','.flag-wrap'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.designed-graphic','.big'],['.designed-graphic','.cta-card'],['.cta-card','.foot'],['.kw','.cta-card'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs']];
+    ['.decor-row','.sub'],['.decor-row','h1'],['.kw','.foot'],['.path','.foot'],['.cert-cards','.sub'],['.cert-cards','.foot'],['.cert-cards','.arch-graphic'],['.arch-graphic','h1'],['.arch-graphic','.sub'],['.arch-graphic','.eyebrow'],['.arch-graphic','.head'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker'],['.designed-graphic','.flag-wrap'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.designed-graphic','.big'],['.designed-graphic','.cta-card'],['.cta-card','.foot'],['.kw','.cta-card'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs']];
   const bad = [];
   document.querySelectorAll('.slide').forEach((sl, i) => {
     for (const [a, b] of pairs) {
@@ -349,9 +378,11 @@ def render_carousel2(f, content, outdir, country="", url=""):
     f["_graphic"] = kind
     f["_graphic_side"] = side
     f["_variant"] = 0
-    cover_graphic = designed_graphic_html(kind, side, country)
+    cover_variant = cover_variant_for(url or f.get("ArticleUrl", ""), f.get("Title", ""), "carousel2")
+    f["_cover_variant"] = cover_variant
+    cover_graphic = designed_graphic_html(kind, "right" if cover_variant == 0 else side, country, arch=(cover_variant == 0))
     cta_graphic = designed_graphic_html(kind, cta_side, country, cta=True, label="GET THE LINK")
-    print(f"carousel2 v27 palette={palette['name']} slide_accents={slide_accents(palette)} designed-graphic={kind} decor={decor} accent={accent} highlight={hl} graphic_side={side} cta_side={cta_side} people_photos=none")
+    print(f"carousel2 v29 cover_variant={cover_variant} arch-graphic={kind} palette={palette['name']} slide_accents={slide_accents(palette)} decor={decor} accent={accent} highlight={hl} graphic_side={side} cta_side={cta_side} people_photos=none")
     slides = content["slides"]
     n = len(slides)
     deadline = clean(slides[0].get("date", ""))
@@ -359,7 +390,7 @@ def render_carousel2(f, content, outdir, country="", url=""):
     for i, s in enumerate(slides, 1):
         if s["type"] == "hook":
             sections.append(cover_slide(f, content, i, n, cover_graphic,
-                                        side, decor, country))
+                                        side, decor, country, cover_variant))
         elif s["type"] == "dates":
             sections.append(dates_slide(s, i, n, deadline,
                                         mini=mini_graphic_html(kind, "dates", country)))
