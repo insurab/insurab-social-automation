@@ -2029,7 +2029,7 @@ def qa_checklist_table(content, f=None):
         < src.find('class="logo-icon"')
         and "background:none" in src.replace(" ", "")
         and ".redline{" in src.replace(" ", "") and "#b01820" in src
-        and ".trow.deadline.tlabel{background:rgba(253,224,196,.92)" in src.replace(" ", ""))
+        and ".trow.deadline.tlabel{background:#fde0c4" in src.replace(" ", ""))
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         from render_visual import contrast_ratio
@@ -2088,11 +2088,10 @@ def qa_checklist_table(content, f=None):
         < src.find('class="logo-icon"')
         and ".redline{" in src.replace(" ", ""),
         f"tag={t.get('tag')} footer={t.get('footer')} rows={_labels}")
-    add("table: big centre logo watermark 8% opacity behind text",
-        'class="watermark"' in src and "opacity:.08" in src.replace(" ", "")
-        and "width:680px" in src.replace(" ", "")
-        and "watermark-not-behind-text" in src
-        and "watermark-not-centred" in src
+    add("table: no centre logo watermark",
+        'class="watermark"' not in src
+        and ".watermark{" not in src.replace(" ", "")
+        and "watermark-present" in src
         and (not f or not [x for x in f.get("_visual_qa", [])
                            if "watermark" in x]))
     add("table: visual QA no overflow/clip/overlap",

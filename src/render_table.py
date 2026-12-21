@@ -70,12 +70,7 @@ body{background:#ddd}
   display:flex;flex-direction:column;justify-content:flex-start}
 .frame{position:absolute;inset:28px;border:9px solid var(--accent);
   border-radius:4px;pointer-events:none;z-index:6}
-/* Big centre Insurab logo watermark (Khalid 2026-12-21): 8% opacity
-   behind all text/facts, like big accounts. Surfaces below are
-   slightly translucent so it shows through without hurting reading. */
-.watermark{position:absolute;left:50%;top:50%;width:680px;height:680px;
-  transform:translate(-50%,-50%);opacity:.08;z-index:0;pointer-events:none}
-.slide>*:not(.frame):not(.watermark){position:relative;z-index:1}
+.slide>*:not(.frame){position:relative;z-index:1}
 .hero{display:grid;grid-template-columns:272px minmax(0,1fr) 156px;gap:18px;
   align-items:center}
 .logo-icon{width:120px;height:120px;display:block;justify-self:center;
@@ -86,7 +81,7 @@ body{background:#ddd}
   box-shadow:0 8px 24px rgba(22,19,14,.10)}
 .tag-tile svg{width:50px;height:50px}
 .tag-text{font-weight:700;font-size:26px;line-height:1.25;color:var(--accent);white-space:nowrap}
-.org-card{background:rgba(255,255,255,.92);border:3px solid var(--line);border-radius:34px;
+.org-card{background:#fff;border:3px solid var(--line);border-radius:34px;
   min-height:198px;display:flex;flex-direction:column;align-items:center;
   justify-content:center;gap:8px;padding:14px 24px 18px;text-align:center;overflow:hidden}
 .org-card .mini-graphic{width:118px;height:104px;position:relative;margin:0 auto;flex:0 0 auto;overflow:hidden}
@@ -101,17 +96,17 @@ h1{text-align:center;color:var(--accent);font-weight:700;font-size:68px;
   line-height:1.12;margin-top:8px}
 h1 .title-line{display:block;white-space:nowrap}
 .table{margin-top:22px;flex:1;display:flex;flex-direction:column;border:4px solid var(--accent);border-radius:22px;
-  overflow:hidden;background:rgba(255,255,255,.80)}
+  overflow:hidden;background:#fff}
 .trow{display:grid;grid-template-columns:262px 1fr;min-height:64px;flex:1}
 .trow + .trow{border-top:2px solid var(--line)}
-.tlabel{background:color-mix(in srgb,var(--tint) 82%,transparent);color:var(--accent);font-weight:700;
+.tlabel{background:var(--tint);color:var(--accent);font-weight:700;
   font-size:30px;display:flex;align-items:center;padding:14px 30px;
   white-space:nowrap;overflow:hidden}
-.tvalue{background:rgba(255,255,255,.80);color:#1a1a2e;font-weight:500;font-size:31px;
+.tvalue{background:#fff;color:#1a1a2e;font-weight:500;font-size:31px;
   display:flex;align-items:center;padding:14px 30px;white-space:nowrap;
   overflow:hidden}
-.trow.deadline .tlabel{background:rgba(253,224,196,.92);color:#8a3b0f}
-.trow.deadline .tvalue{background:rgba(254,243,232,.92);font-weight:700}
+.trow.deadline .tlabel{background:#fde0c4;color:#8a3b0f}
+.trow.deadline .tvalue{background:#fef3e8;font-weight:700}
 .footer{margin-top:16px;flex:0 0 auto;text-align:center}
 .footer-action{color:var(--accent);font-weight:700;font-size:36px;
   white-space:nowrap;overflow:hidden}
@@ -185,7 +180,6 @@ def render_table_poster(f, content, outdir, country="", url=""):
 <section class="slide table-poster" style="--accent:{accent};
   --slide-bg:{palette['bg']};--tint:{tint};--line:{line}">
   <div class="frame"></div>
-  <img class="watermark" aria-hidden="true" alt="" src="{file_url(os.path.join(ASSETS, 'insurab-icon.png'))}">
   <div class="hero">
     <div class="tag">{tag_icon}
       <div class="tag-text">{esc(table['tag'][0])}<br>{esc(table['tag'][1])}</div>
@@ -344,21 +338,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
                 bad.push('org-card-not-centred:' + el.className);
             });
           }
-          const wm = slide.querySelector('.watermark');
-          if (!wm) bad.push('watermark-missing');
-          else {
-            const wr = wm.getBoundingClientRect();
-            const op = parseFloat(getComputedStyle(wm).opacity);
-            if (op < .06 || op > .10) bad.push('watermark-opacity:' + op);
-            if (wr.width < 560) bad.push('watermark-too-small:' + Math.round(wr.width));
-            if (Math.abs((wr.left+wr.right)/2 - (sr.left+sr.right)/2) > 6 ||
-                Math.abs((wr.top+wr.bottom)/2 - (sr.top+sr.bottom)/2) > 6)
-              bad.push('watermark-not-centred');
-            if (parseInt(getComputedStyle(wm).zIndex || '0') >= 1)
-              bad.push('watermark-not-behind-text');
-            if (getComputedStyle(wm).pointerEvents !== 'none')
-              bad.push('watermark-blocks');
-          }
+          if (slide.querySelector('.watermark')) bad.push('watermark-present');
           return [...new Set(bad)];
         }""")
         f["_visual_qa"] = bad
