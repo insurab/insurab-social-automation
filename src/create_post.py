@@ -1476,12 +1476,35 @@ def qa_checklist(content, f=None):
                      and not re.search(r"student|woman|man|person", x, re.I))
             for x in _course_photos)),
         "; ".join(_course_photos))
+    # v22 UNIVERSAL photo rule: every future post, every article
+    # type, every style - chosen cover/CTA photo must relate to
+    # subject/host/destination/student activity; generic building/
+    # campus/skyline/scenery fails QA unless named host/landmark.
+    _all_photos = [str((f or {}).get(k, {}).get("title", ""))
+                   for k in ("_photo", "_photo_cta") if (f or {}).get(k)]
+    _photo_reasons = []
+    if f and _all_photos:
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            from render_visual import photo_relevance_reason
+            _photo_reasons = [r for r in
+                              (photo_relevance_reason(f, country_of(f), t)
+                               for t in _all_photos) if r]
+        except Exception as exc:
+            _photo_reasons = [f"photo QA unavailable: {exc}"]
+    add("v22 photo related to opportunity (all types/styles, no generic building/campus/skyline/scenery)",
+        "GENERIC_SCENE" in css_src and "STUDENT_ACTIVITY" in css_src
+        and "_named_host_or_landmark" in css_src
+        and "photo_relevance_reason" in css_src
+        and "all article types" in css_src
+        and not _photo_reasons,
+        "; ".join(_photo_reasons + _all_photos))
     add("v19 flag sometimes + confetti decor, student photo beats place",
         "def flag_html" in css_src and ".flag-badge{" in css_src
         and ".flag-big{" in css_src and "def confetti_html" in css_src
         and ".confetti{" in css_src and "eyebrow_html(hook, country)" in css_src
         and "score += 35" in css_src
-        and "young student smiling portrait campus" in css_src,
+        and "student studying library laptop" in css_src,
         str((f or {}).get("_decor")))
     if (f or {}).get("_style") == "carousel2":
         try:
