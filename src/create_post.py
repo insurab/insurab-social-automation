@@ -2559,7 +2559,9 @@ def qa_checklist(content, f=None):
         and "hook_font_size(hook_text, base=142, width=620) if cover_variant == 0" in css_src
         and "hook_font_size(hook_text, base=142, width=620) if cover_variant == 0" in c2_all_src
         and "hook-line-overflow" in css_src
-        and "hook-line-overflow" in c2_all_src,
+        and "hook-line-overflow" in c2_all_src
+        and "hook-autofit" in css_src
+        and "hook-autofit" in c2_all_src,
         " / ".join(_hook_lines))
     # v27 colour variation: new palette per opportunity, slight
     # variation every slide, cream brand + readable contrast.

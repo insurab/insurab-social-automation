@@ -12,6 +12,7 @@ from render_visual import (
     file_url, foot, foot_left_for, graphic_kind_for, graphic_side_for,
     apply_palette_to_section, balanced_hook_html, certificate_cards_html,
     cover_variant_for, head, highlight_for,
+    HOOK_AUTOFIT_JS,
     hook_font_size, palette_for, slide_accents, subline_mix_html,
     hook_plain_lines, mini_graphic_html, row_icon, scribble_svg,
     inner_title_html, select_inner_rows, short_desc, stat_band_html,
@@ -447,12 +448,14 @@ def render_carousel2(f, content, outdir, country="", url=""):
                                 device_scale_factor=1)
         page.goto(file_url(html_path))
         page.wait_for_timeout(700)
+        page.evaluate(HOOK_AUTOFIT_JS)  # hook-autofit measured fit
         bad = page.evaluate(OVERLAP_JS)
         if bad:
             print(f"visual overlap QA: {bad} - compacting slides")
             page.evaluate("""() => document.querySelectorAll('.slide')
                              .forEach(s => s.classList.add('compact'))""")
             page.wait_for_timeout(300)
+            page.evaluate(HOOK_AUTOFIT_JS)
             bad = page.evaluate(OVERLAP_JS)
         f["_visual_qa"] = bad
         print(f"visual overlap QA: {'FAIL ' + str(bad) if bad else 'PASS'}")

@@ -800,14 +800,46 @@ def hook_plain_lines(text):
 
 
 def hook_font_size(text, base=118, width=900):
-    """Auto-fit the longest balanced line inside its column."""
-    lines = hook_plain_lines(text)
-    if not lines:
+    """Auto-fit the longest balanced line inside its column.
+
+    _hook_width underestimates real Inter ExtraBold by ~10% (the
+    Chinese Government arch cover measured 673px where the estimate
+    predicted ~613px), and each [[highlighted]] word adds 28px of
+    .mark padding the estimate ignores. Apply a 1.07 safety factor
+    and reserve the highlight padding; the measured JS hook-autofit
+    in the renderers is the final backstop."""
+    groups = hook_lines(text)
+    if not groups:
         return base
-    longest = max(lines, key=_hook_width)
-    # Letter-spacing removes roughly .035em per character at display size.
-    effective = max(1, _hook_width(longest) - .035 * len(longest))
-    return max(64, min(base, int(width / effective)))
+    best = base
+    for group in groups:
+        line = " ".join(word for word, _, _ in group)
+        marked = sum(1 for _, is_marked, _ in group if is_marked)
+        effective = max(1, _hook_width(line) * 1.07 - .02 * len(line))
+        usable = max(200, width - 28 * marked)
+        best = min(best, int(usable / effective))
+    return max(56, min(base, best))
+
+
+# Measured backstop: shrink --hook-size until every nowrap hook line
+# fits its column (arch 640px / classic 952px). Runs before visual
+# QA so a slightly-too-wide estimate never blocks the preview.
+HOOK_AUTOFIT_JS = """() => {
+  document.querySelectorAll('h1').forEach(h1 => {
+    let size = parseFloat(getComputedStyle(h1).fontSize);
+    for (let step = 0; step < 12; step++) {
+      let ratio = 1;
+      h1.querySelectorAll('.hook-line').forEach(line => {
+        if (line.scrollWidth > line.clientWidth + 2)
+          ratio = Math.min(ratio, line.clientWidth / line.scrollWidth);
+      });
+      if (ratio >= 1 || size <= 48) break;
+      size = Math.max(48, Math.floor(size * ratio) - 1);
+      h1.style.setProperty('--hook-size', size + 'px');
+      h1.dataset.hookAutofit = size;
+    }
+  });
+}"""
 
 
 def balanced_hook_html(text, mark_numeric_only=False):
@@ -1335,12 +1367,14 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
           });
           return [...new Set(bad)];
         }"""
+        page.evaluate(HOOK_AUTOFIT_JS)  # hook-autofit measured fit
         bad = page.evaluate(overlap_js)
         if bad:
             print(f"visual overlap QA: {bad} - compacting slides")
             page.evaluate("""() => document.querySelectorAll('.slide')
                              .forEach(s => s.classList.add('compact'))""")
             page.wait_for_timeout(300)
+            page.evaluate(HOOK_AUTOFIT_JS)
             bad = page.evaluate(overlap_js)
         f["_visual_qa"] = bad
         print(f"visual overlap QA: {'FAIL ' + str(bad) if bad else 'PASS'}")
