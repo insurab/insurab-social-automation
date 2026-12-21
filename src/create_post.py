@@ -1501,6 +1501,134 @@ def _table_title_lines(title):
         return three
     return two or three or [" ".join(words)]
 
+def _country_display(country):
+    return {"UK": "the UK", "USA": "the USA", "UAE": "the UAE",
+            "Netherlands": "the Netherlands"}.get(country, country)
+
+def _benefit_items(f):
+    out = []
+    for item in f.get("Benefits", []):
+        label, sep, rest = str(item).partition(":")
+        if sep and len(label) <= 42:
+            out.append((label.strip().lower(), rest.strip()))
+        else:
+            out.append(("", str(item).strip()))
+    return out
+
+def _table_open_to(f, country):
+    who = re.sub(r"\s+", " ", f.get("Who can apply", "")).strip()
+    low = who.lower()
+    if country and re.search(r"undergraduates?[^.]*outside", low):
+        return "Undergraduates outside " + country
+    if re.search(r"all nationalities|any citizenship|any country", low):
+        return "All nationalities"
+    if "international students" in low:
+        return "International students"
+    if re.search(r"learners worldwide|everyone worldwide|anyone online", low):
+        return "Learners worldwide"
+    m = re.search(r"(citizens of [^,.;]+)", who, re.I)
+    if m:
+        return _short_value(m.group(1).capitalize(), 44)
+    return _short_value(who, 44)
+
+def _table_specific_rows(f, country):
+    """Reference-style specific rows (Host/Level/Tuition/Stipend/
+    Housing/Open To), only from verified article facts. A row is
+    omitted when the article does not state it; never invented."""
+    blob = " ".join([f["Title"], f.get("Intro", ""),
+                     f.get("What it covers", "")]
+                    + f.get("Benefits", [])).lower()
+    items = _benefit_items(f)
+    def item_text(*words):
+        return " ".join(rest for label, rest in items
+                        if any(w in label for w in words))
+    rows = []
+    def add(label, value):
+        value = _short_value(value)
+        if value and label.lower() not in [r[0].lower() for r in rows]:
+            rows.append([label, value])
+    add("Host", _org_short(f))
+    level = f.get("Level", "")
+    if "bachelor" in level.lower() and "student" in level.lower():
+        level = "Bachelor’s students"
+    add("Level", level)
+    # Tuition
+    tuition = item_text("tuition")
+    if tuition or re.search(r"tuition[- ]free|free tuition|tuition fee|"
+                            r"covers? (the )?(annual |full )?tuition", blob):
+        if re.search(r"partial", tuition, re.I):
+            add("Tuition", "Partial tuition support")
+        elif "annual tuition" in blob:
+            add("Tuition", "Annual tuition fee covered")
+        elif re.search(r"full tuition|tuition.*fully covered|fully covered.*tuition", blob):
+            add("Tuition", "Full tuition covered")
+        elif re.search(r"tuition[- ]free|free tuition", blob):
+            add("Tuition", "Tuition-free")
+        else:
+            add("Tuition", "Tuition fee covered")
+    # Stipend (periodic) or Allowance (one-time/range)
+    money = _money_fact(f)
+    stipend_text = item_text("stipend")
+    if money and re.search(r"a (month|week|day|year)$", money):
+        add("Stipend", re.sub(r" a (month|week|day|year)$",
+                              r"/\1", money))
+    elif stipend_text:
+        m = re.search(r"((?:HUF|JPY|KRW|USD|EUR|GBP|AED|QAR|SAR|"
+                      r"S\$|US\$|[€$£¥])\s?[\d,]+(?:\.\d+)?)"
+                      r"\s*(?:/|per |a )?(month|week|year)?",
+                      stipend_text, re.I)
+        if m:
+            add("Stipend", re.sub(r"\s+", "", m.group(1)) +
+                ("/" + m.group(2).lower() if m.group(2) else ""))
+    if not any(r[0] == "Stipend" for r in rows):
+        allowance = item_text("allowance")
+        if money or allowance:
+            is_range = bool(re.search(
+                r"[\d,]{5,}\s+to\s+[\d,]{5,}|depending on your home region|up to",
+                blob))
+            one_time = "one-time" in blob or "one time" in blob
+            if money:
+                add("Allowance", ("Up to " if is_range else "") +
+                    money.split(" a ")[0] +
+                    (" one-time" if one_time else " allowance"))
+            elif allowance:
+                add("Allowance", allowance)
+        elif "fully funded" in blob:
+            add("Funding", "Fully funded")
+        elif f.get("What it covers"):
+            add("Funding", f.get("What it covers", ""))
+    # Housing
+    housing = item_text("housing", "accommodation", "dorm")
+    if re.search(r"free (dorm|housing|accommodation)|housing: free|"
+                 r"accommodation for the whole stay", blob):
+        m = re.search(r"free dorm or ((?:HUF|USD|EUR|[€$£])\s?[\d,]+)"
+                      r"\s*(?:/|per |a )?month", blob, re.I)
+        add("Housing", f"Free dorm or {m.group(1)}/month" if m
+            else "Free housing included")
+    elif re.search(r"priority for campus accommodation|"
+                   r"priority.*campus housing", blob):
+        add("Housing", "Priority campus housing")
+    elif housing and not re.search(r"not covered|not mentioned|no housing",
+                                   housing, re.I):
+        add("Housing", housing)
+    # Extra specific rows only if space remains before Open To.
+    extras = []
+    prog = next((v for k, v in f.get("Dates", [])
+                 if "programme dates" in k.lower()
+                 or "program dates" in k.lower()), "")
+    if prog:
+        extras.append(["Duration", _short_value(prog.capitalize())])
+    if re.search(r"return flight|airfare.*covered|flight.*covered", blob):
+        extras.append(["Also Covers", "Return flight"])
+    if country and len(rows) < 4:
+        extras.append(["Location", country])
+    open_to = _table_open_to(f, country)
+    for label, value in extras:
+        if len(rows) < 5:  # keep a slot for Open To
+            add(label, value)
+    add("Open To", open_to)
+    return rows[:6]
+
 def build_table_content(f):
     """Single table poster content: 5-7 short verified rows,
     Deadline always last. No invented funding/deadline/eligibility;
@@ -1516,21 +1644,19 @@ def build_table_content(f):
         value = _short_value(value)
         if value and label.lower() not in [r[0].lower() for r in rows]:
             rows.append([label, value])
-    add("Organization", _org_short(f))
     if is_course_list(f):
+        add("Organization", _org_short(f))
         total, cred = course_counts(f)
         add("Level", f.get("Level", ""))
         add("Mode", "Online, self-paced")
-        add("Open To", "Anyone online" if re.search(
-            r"anyone online|international learners|open to",
-            f.get("Who can apply", "") + f.get("Intro", ""), re.I)
-            else f.get("Who can apply", ""))
-        add("Cost", "Free lessons" if "free" in blob else "")
+        add("Open To", _table_open_to(f, country) or "Learners worldwide")
+        add("Funding", "Free lessons" if "free" in blob else "")
         if cred and total:
             add("Certificate", f"Free in {cred} of {total} courses")
         elif "certificate" in blob:
             add("Certificate", "Check each course")
     elif is_list_article(f):
+        add("Organization", _org_short(f))
         _lvl = f.get("Level", "")
         add("Level", _lvl if len(_lvl) <= 44 else
             ", ".join(_lvl.split(", ")[:2]) + " and more")
@@ -1549,40 +1675,13 @@ def build_table_content(f):
             if f.get("Status", "").lower().startswith("open")
             else re.split(r"\s*\(", f.get("Status", ""))[0])
     else:
-        add("Level", re.sub(r"\s+students?\b.*$", "",
-                            f.get("Level", ""), flags=re.I)
-            if "bachelor" in f.get("Level", "").lower()
-            else f.get("Level", ""))
-        prog = next((v for k, v in f.get("Dates", [])
-                     if "programme dates" in k.lower()
-                     or "program dates" in k.lower()), "")
-        if country:
-            add("Location", f"{country}, {prog.lower()}" if prog else country)
-        add("Open To", "Undergraduates outside " + country
-            if country and re.search(r"undergraduates?[^.]*outside",
-                                     f.get("Who can apply", ""), re.I)
-            else f.get("Who can apply", ""))
-        money = _money_fact(f)
-        if money:
-            is_range = bool(re.search(
-                r"[\d,]{5,}\s+to\s+[\d,]{5,}|depending on your home region",
-                blob))
-            add("Funding", ("Up to " + money.split(" a ")[0] + " allowance")
-                if is_range else
-                (money if re.search(r"a (month|week|day|year)$", money)
-                 else money + " allowance"))
-        elif "fully funded" in blob:
-            add("Funding", "Fully funded")
-        elif f.get("What it covers"):
-            add("Funding", f.get("What it covers", ""))
-        if re.search(r"free (housing|accommodation)|housing: free", blob):
-            add("Benefits", "Free housing included")
-        elif re.search(r"covers? the (annual )?tuition|tuition fee (is )?covered|full tuition", blob):
-            add("Benefits", "Tuition fee covered")
-        elif f.get("What it covers") and money:
-            add("Benefits", f.get("What it covers", ""))
+        rows = _table_specific_rows(f, country)
     if len(rows) < 5:
-        add("How to Apply", f.get("How to apply", ""))
+        _how = _short_value(f.get("How to apply", ""))
+        if _how and rows and rows[-1][0] == "Open To":
+            rows.insert(len(rows) - 1, ["How to Apply", _how])
+        else:
+            add("How to Apply", _how)
     if len(rows) < 5:
         add("Status", re.split(r"\s*\(", f.get("Status", ""))[0])
     rows = rows[:6]
@@ -1602,30 +1701,46 @@ def build_table_content(f):
     # auto-fits font size; never truncated mid-word.
     title_lines = _table_title_lines(f["Title"])
     if is_course_list(f):
-        tag = ["Free Online", "Courses"]
+        # Reference: cap tile + "Free Online / Course" (singular).
+        tag = ["Free Online", "Course"]
         _t, _c = course_counts(f)
-        redline = ("Free certificate or badge \u2022 Online" if _c
-                   else "Online \u2022 Self-paced")
-        footer = "APPLY NOW & START LEARNING!"
+        redline = ("Free Certificate \u2022 Online" if _c
+                   else "Free Course \u2022 Online")
+        footer = ("APPLY NOW & GET CERTIFIED!" if _c
+                  else "APPLY NOW & START LEARNING!")
     elif is_list_article(f):
         tag = ["Scholarships", list_month_year(f).title()]
         redline = f"{len(f['ListItems'])} deadlines \u2022 coverage varies"
-        footer = "CHECK YOUR DEADLINE!"
+        footer = "APPLY NOW & STUDY ABROAD!"
     else:
-        tag = [kind.title(), f"in {country}" if country else "Abroad"]
-        redline = (f"{kind.title()} \u2022 {country}" if country
-                   else kind.title())
+        # Reference: flag + "Study in / <country>" left.
+        tag = (["Study in", _country_display(country)] if country
+               else [kind.title(), "Abroad"])
+        _labels = [r[0] for r in rows]
         if "fully funded" in blob:
-            redline = "Fully Funded \u2022 " + redline
-        footer = (f"APPLY NOW FOR {country.upper()}!"
-                  if country and kind in ("internship", "fellowship")
-                  else "APPLY NOW!")
+            redline = f"{kind.title()} \u2022 Fully Funded"
+        elif "Tuition" in _labels:
+            redline = f"{kind.title()} \u2022 Tuition Covered"
+        elif "Housing" in _labels and re.search(
+                r"free (housing|accommodation|dorm)", blob):
+            redline = f"{kind.title()} \u2022 Free Housing"
+        elif country:
+            redline = f"{kind.title()} \u2022 {country}"
+        else:
+            redline = kind.title()
+        if re.search(r"government scholarship|government-funded", blob):
+            redline = "Government Scholarship \u2022 " + (
+                "Tuition-Free" if "Tuition" in _labels else "Funded")
+        footer = (f"APPLY NOW & STUDY IN "
+                  f"{_country_display(country).upper()}!"
+                  if country else "APPLY NOW & STUDY ABROAD!")
     hook = pick_hook(f, country, "studies", URL)
     content = {"name": "table-post", "style": "table",
                "theme": theme_for(f), "keyword": keyword, "path": path,
                "slides": [{"type": "table", "tag": "Table poster",
                            "keyword": keyword, "path": path}],
-               "table": {"tag": tag, "org_name": _org_short(f),
+               "table": {"tag": tag, "country": country,
+                         "org_name": _org_short(f),
                          "org_sub": ("Providers" if is_course_list(f)
                                      else "Deadlines" if is_list_article(f)
                                      else "Organisation"),
@@ -1712,10 +1827,12 @@ def validate_content(content):
                 issues.append(f"table row too long (would wrap): {value!r}")
         for where, txt in texts:
             if where == "row label":
-                if txt not in ("Organization", "Level", "Mode", "Location",
-                               "Open To", "Cost", "Funding", "Certificate",
-                               "Benefits", "How to Apply", "Status",
-                               "Deadline"):
+                if txt not in ("Host", "Organization", "Level", "Mode",
+                               "Location", "Tuition", "Stipend",
+                               "Allowance", "Housing", "Duration",
+                               "Also Covers", "Open To", "Cost",
+                               "Funding", "Certificate", "Benefits",
+                               "How to Apply", "Status", "Deadline"):
                     issues.append(f"table row label not standard: {txt!r}")
                 continue
             if txt and FILLER.search(txt):
@@ -1927,7 +2044,7 @@ def qa_checklist_table(content, f=None):
             table_palette_for("https://insurab.com/utrip-summer-internship/",
                               "UTRIP Summer Internship")["name"]}
         _colour_ok = (len(TABLE_PALETTES) >= 4
-                      and all(x["accent"] in _allowed and x["bg"] == "#ffffff"
+                      and all(x["accent"] in _allowed and x["bg"] == "#f3f6fb"
                               for x in TABLE_PALETTES)
                       and _pal["accent"] in _allowed
                       and contrast_ratio(_pal["accent"], _pal["bg"]) >= 4.5
@@ -1947,6 +2064,30 @@ def qa_checklist_table(content, f=None):
         and (not f or not [x for x in f.get("_visual_qa", [])
                            if "title" in x]),
         " / ".join(t.get("title_lines", [])))
+    _country = t.get("country", "")
+    _labels = [r[0] for r in rows]
+    if f and is_course_list(f):
+        _ref_ok = (t.get("tag") == ["Free Online", "Course"]
+                   and t.get("footer", "").startswith("APPLY NOW & "))
+    elif f and is_list_article(f):
+        _ref_ok = t.get("footer") == "APPLY NOW & STUDY ABROAD!"
+    elif _country:
+        _ref_ok = (t.get("tag") == ["Study in",
+                                    _country_display(_country)]
+                   and t.get("footer") == "APPLY NOW & STUDY IN "
+                   + _country_display(_country).upper() + "!"
+                   and _labels[0] == "Host"
+                   and "flag_html(country)" in src
+                   and 'class="tag-flag"' in src)
+    else:
+        _ref_ok = t.get("footer", "").startswith("APPLY NOW & STUDY")
+    add("table: reference pattern flag/Study-in left, org centre, "
+        "icon right, specific rows, APPLY NOW footer, no comment",
+        _ref_ok and "comment" not in t.get("footer", "").lower()
+        and src.find('class="tag"') < src.find('class="org-card"')
+        < src.find('class="logo-icon"')
+        and ".redline{" in src.replace(" ", ""),
+        f"tag={t.get('tag')} footer={t.get('footer')} rows={_labels}")
     add("table: visual QA no overflow/clip/overlap",
         "_visual_qa" in src and (not f or not f.get("_visual_qa")),
         str((f or {}).get("_visual_qa")))

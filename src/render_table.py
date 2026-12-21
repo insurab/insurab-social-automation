@@ -28,17 +28,17 @@ from render_visual import (ASSETS, file_url, flag_html, graphic_kind_for,
 # Carousel palettes in render_visual are untouched.
 TABLE_PALETTES = [
     {"name": "table-navy", "accent": "#16324f", "highlight": "#c9a227",
-     "bg": "#ffffff", "tint": "#e8edf1", "line": "#c3ced8"},
+     "bg": "#f3f6fb", "tint": "#e2ebf7", "line": "#c3ced8"},
     {"name": "table-teal", "accent": "#0e4a55", "highlight": "#c9a227",
-     "bg": "#ffffff", "tint": "#e6eeee", "line": "#b9cdd0"},
+     "bg": "#f3f6fb", "tint": "#e0eeee", "line": "#b9cdd0"},
     {"name": "table-deep-green", "accent": "#14532d", "highlight": "#c9a227",
-     "bg": "#ffffff", "tint": "#e9efe9", "line": "#bfcec0"},
+     "bg": "#f3f6fb", "tint": "#e4efe6", "line": "#bfcec0"},
     {"name": "table-burgundy", "accent": "#6e2434", "highlight": "#c9a227",
-     "bg": "#ffffff", "tint": "#f0e9ea", "line": "#d3bfc3"},
+     "bg": "#f3f6fb", "tint": "#f0e6e8", "line": "#d3bfc3"},
     {"name": "table-royal-navy", "accent": "#1c3f94", "highlight": "#c9a227",
-     "bg": "#ffffff", "tint": "#e8edf5", "line": "#c0cbdf"},
+     "bg": "#f3f6fb", "tint": "#e0eaf8", "line": "#c0cbdf"},
     {"name": "table-dark-teal", "accent": "#0b3d3a", "highlight": "#c9a227",
-     "bg": "#ffffff", "tint": "#e6eded", "line": "#b5c6c4"},
+     "bg": "#f3f6fb", "tint": "#e0eded", "line": "#b5c6c4"},
 ]
 
 def table_palette_for(url="", title=""):
@@ -66,37 +66,37 @@ CSS = """
 *{margin:0;padding:0;box-sizing:border-box;font-family:Poppins,sans-serif}
 body{background:#ddd}
 .slide{width:1080px;height:1350px;position:relative;overflow:hidden;
-  background:var(--slide-bg);color:#1a1a2e;padding:62px 72px;
+  background:var(--slide-bg);color:#1a1a2e;padding:58px 68px;
   display:flex;flex-direction:column;justify-content:flex-start}
-.frame{position:absolute;inset:30px;border:10px solid var(--accent);
-  border-radius:8px;pointer-events:none;z-index:6}
-.hero{display:grid;grid-template-columns:260px minmax(0,1fr) 156px;gap:22px;
+.frame{position:absolute;inset:28px;border:9px solid var(--accent);
+  border-radius:4px;pointer-events:none;z-index:6}
+.hero{display:grid;grid-template-columns:272px minmax(0,1fr) 156px;gap:18px;
   align-items:center}
 .logo-icon{width:120px;height:120px;display:block;justify-self:center;
   border-radius:38px;background:none}
-.tag{display:flex;align-items:center;gap:12px;min-width:0;overflow:hidden}
+.tag{display:flex;align-items:center;gap:14px;min-width:0;overflow:hidden}
 .tag-tile{width:72px;height:72px;flex:0 0 72px;background:#fff;
   border-radius:18px;display:flex;align-items:center;justify-content:center;
   box-shadow:0 8px 24px rgba(22,19,14,.10)}
 .tag-tile svg{width:50px;height:50px}
-.tag-text{font-weight:700;font-size:25px;line-height:1.25;color:var(--accent);white-space:nowrap}
+.tag-text{font-weight:700;font-size:26px;line-height:1.25;color:var(--accent);white-space:nowrap}
 .org-card{background:#fff;border:3px solid var(--line);border-radius:34px;
-  min-height:224px;display:flex;flex-direction:column;align-items:center;
+  min-height:198px;display:flex;flex-direction:column;align-items:center;
   justify-content:center;gap:8px;padding:14px 24px 18px;text-align:center;overflow:hidden}
-.org-card .mini-graphic{width:134px;height:118px;position:relative;margin:0 auto;flex:0 0 auto;overflow:hidden}
+.org-card .mini-graphic{width:118px;height:104px;position:relative;margin:0 auto;flex:0 0 auto;overflow:hidden}
 .org-card .mini-graphic svg{width:100%;height:100%;display:block;overflow:hidden}
 .org-name{font-weight:700;font-size:30px;line-height:1.2;color:var(--accent);
   width:100%;max-width:100%;white-space:nowrap;text-align:center}
 .org-sub{font-size:20px;font-weight:600;letter-spacing:2.5px;
   text-transform:uppercase;color:#6b7280;white-space:nowrap;text-align:center;width:100%}
-.redline{text-align:center;color:#b01820;font-weight:700;font-size:36px;
-  margin-top:20px;white-space:nowrap;overflow:hidden}
+.redline{text-align:center;color:#b01820;font-weight:700;font-size:34px;
+  margin-top:18px;white-space:nowrap;overflow:hidden}
 h1{text-align:center;color:var(--accent);font-weight:700;font-size:68px;
-  line-height:1.12;margin-top:10px}
+  line-height:1.12;margin-top:8px}
 h1 .title-line{display:block;white-space:nowrap}
-.table{margin-top:24px;flex:1;display:flex;flex-direction:column;border:4px solid var(--accent);border-radius:22px;
+.table{margin-top:22px;flex:1;display:flex;flex-direction:column;border:4px solid var(--accent);border-radius:22px;
   overflow:hidden;background:#fff}
-.trow{display:grid;grid-template-columns:262px 1fr;min-height:78px;flex:1}
+.trow{display:grid;grid-template-columns:262px 1fr;min-height:64px;flex:1}
 .trow + .trow{border-top:2px solid var(--line)}
 .tlabel{background:var(--tint);color:var(--accent);font-weight:700;
   font-size:30px;display:flex;align-items:center;padding:14px 30px;
@@ -106,16 +106,15 @@ h1 .title-line{display:block;white-space:nowrap}
   overflow:hidden}
 .trow.deadline .tlabel{background:#fde0c4;color:#8a3b0f}
 .trow.deadline .tvalue{background:#fef3e8;font-weight:700}
-.footer{margin-top:22px;flex:0 0 auto;text-align:center}
-.red-bar{width:120px;height:7px;border-radius:4px;background:#b01820;
-  margin:0 auto 18px}
-.footer-action{color:var(--accent);font-weight:700;font-size:41px;
+.footer{margin-top:16px;flex:0 0 auto;text-align:center}
+.footer-action{color:var(--accent);font-weight:700;font-size:36px;
   white-space:nowrap;overflow:hidden}
 .footer-link{display:flex;align-items:center;justify-content:center;gap:20px;
-  margin-top:12px}
-.path{font-weight:700;font-size:37px;color:#3c1e1e;white-space:nowrap}
-.flag-badge{display:inline-flex;vertical-align:middle}
-.flag-badge svg{width:44px;height:30px;border-radius:6px}
+  margin-top:6px}
+.path{font-weight:700;font-size:54px;letter-spacing:-1px;color:#3c1e1e;white-space:nowrap}
+.tag-flag{display:flex;flex:0 0 88px;width:88px;height:60px;border-radius:10px;overflow:hidden;box-shadow:0 6px 18px rgba(22,19,14,.16);border:2px solid #fff;background:#fff}
+.tag-flag .flag-badge{display:block;width:100%;height:100%}
+.tag-flag svg{width:100%;height:100%;display:block}
 """
 
 
@@ -147,7 +146,12 @@ def render_table_poster(f, content, outdir, country="", url=""):
     graphic = mini_graphic_html(kind, "benefits", country)
     graphic = graphic.replace("__ACCENT__", accent).replace(
         "#ffd23f", palette["highlight"])
-    flag = ""  # country already in tag/redline; flag svg blobbed at small size
+    # Reference left block: rectangular flag + "Study in <country>";
+    # course/list keep the red cap tile. Unknown flag -> cap tile,
+    # never a wrong flag.
+    _flag = flag_html(country) if table.get("tag", [""])[0] == "Study in" else ""
+    tag_icon = (f'<div class="tag-flag">{_flag}</div>' if _flag
+                else _cap_tile())
     rows_html = ""
     for i, (label, value) in enumerate(table["rows"]):
         cls = "trow deadline" if i == len(table["rows"]) - 1 else "trow"
@@ -162,6 +166,8 @@ def render_table_poster(f, content, outdir, country="", url=""):
     title_size = (68 if _longest <= 26 else 64 if _longest <= 28 else
                   60 if _longest <= 30 else 54 if _longest <= 33 else
                   48 if _longest <= 36 else 44)
+    if len(table["title_lines"]) >= 3:
+        title_size = min(title_size, 58)  # 3-line title + 7 rows must fit
     f["_title_font_size"] = title_size
     # Footer shows website URL only (Khalid 2026-12-21); the exact
     # article link stays in the caption, never on the poster.
@@ -174,7 +180,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
   --slide-bg:{palette['bg']};--tint:{tint};--line:{line}">
   <div class="frame"></div>
   <div class="hero">
-    <div class="tag">{_cap_tile()}
+    <div class="tag">{tag_icon}
       <div class="tag-text">{esc(table['tag'][0])}<br>{esc(table['tag'][1])}</div>
     </div>
     <div class="org-card" data-designed-graphic="{esc(kind)}">
@@ -184,11 +190,10 @@ def render_table_poster(f, content, outdir, country="", url=""):
     </div>
     <img class="logo-icon" src="{file_url(os.path.join(ASSETS, 'insurab-icon.png'))}" alt="Insurab">
   </div>
-  <div class="redline">{flag} {esc(table['redline'])}</div>
+  <div class="redline">{esc(table['redline'])}</div>
   <h1 class="title-autofit" style="font-size:{title_size}px">{title_html}</h1>
   <div class="table">{rows_html}</div>
   <div class="footer">
-    <div class="red-bar"></div>
     <div class="footer-action">{esc(table['footer'])}</div>
     <div class="footer-link">
       <span class="path">{footer_url}</span>
@@ -243,13 +248,24 @@ def render_table_poster(f, content, outdir, country="", url=""):
             if (el.scrollWidth > el.clientWidth + 4)
               bad.push('text-overflow:' + el.className);
             const r = el.getBoundingClientRect();
-            if (r.left < sr.left + 34 || r.right > sr.right - 34)
+            if (r.left < sr.left + 30 || r.right > sr.right - 30)
               bad.push('outside-frame:' + el.className);
           });
           slide.querySelectorAll('.trow').forEach(rw => {
             if (rw.scrollHeight > rw.clientHeight + 4)
               bad.push('row-content-overflow');
+            const tbl0 = slide.querySelector('.table');
+            if (tbl0) {
+              const rr = rw.getBoundingClientRect();
+              const tr = tbl0.getBoundingClientRect();
+              if (rr.bottom > tr.bottom - 2 || rr.top < tr.top + 2 ||
+                  rr.height < 52)
+                bad.push('row-clipped-by-table');
+            }
           });
+          const tblEl = slide.querySelector('.table');
+          if (tblEl && tblEl.scrollHeight > tblEl.clientHeight + 4)
+            bad.push('table-content-overflow');
           const foot = slide.querySelector('.footer');
           if (foot && foot.getBoundingClientRect().bottom > sr.bottom - 46)
             bad.push('footer-clip');
@@ -264,12 +280,12 @@ def render_table_poster(f, content, outdir, country="", url=""):
             const iconCentre = (ir.left + ir.right) / 2;
             if (Math.abs(iconCentre - colCentre) > 4)
               bad.push('icon-not-centred-in-hero-space');
-            if (ir.right > sr.right - 52)
+            if (ir.right > sr.right - 49)
               bad.push('icon-too-close-to-frame');
           }
           if (hero && foot) {
-            const topGap = hero.getBoundingClientRect().top - (sr.top + 40);
-            const bottomGap = (sr.bottom - 40) - foot.getBoundingClientRect().bottom;
+            const topGap = hero.getBoundingClientRect().top - (sr.top + 37);
+            const bottomGap = (sr.bottom - 37) - foot.getBoundingClientRect().bottom;
             if (Math.abs(topGap - bottomGap) > 12)
               bad.push('vertical-space-unequal:' + Math.round(topGap) + '/' + Math.round(bottomGap));
             if (topGap < 14 || bottomGap < 14 || topGap > 36 || bottomGap > 36)
@@ -284,7 +300,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
           // Equal side margins inside frame (content not cramped
           // against frame line) + breathing room between sections.
           if (tbl && hero) {
-            const frameInnerL = sr.left + 40, frameInnerR = sr.right - 40;
+            const frameInnerL = sr.left + 37, frameInnerR = sr.right - 37;
             const leftGap = tbl.getBoundingClientRect().left - frameInnerL;
             const rightGap = frameInnerR - tbl.getBoundingClientRect().right;
             if (Math.abs(leftGap - rightGap) > 4)
