@@ -14,6 +14,7 @@ from render_visual import (
     cover_variant_for, head, highlight_for,
     hook_font_size, palette_for, slide_accents, subline_mix_html,
     hook_plain_lines, mini_graphic_html, row_icon, scribble_svg,
+    inner_title_html, select_inner_rows, short_desc, stat_band_html,
     sticker_html)
 
 WARM = "#f2ece0"          # warm off-white, every slide (no navy slide)
@@ -47,7 +48,7 @@ h2{max-width:720px;font-size:92px;line-height:1;font-weight:900;letter-spacing:-
 .designed-graphic{position:absolute;z-index:2;right:22px;bottom:192px;width:410px;height:463px;pointer-events:none}
 .graphic-left{left:22px;right:auto}
 .designed-graphic svg{width:100%;height:100%;display:block;overflow:visible}
-.mini-graphic{position:absolute;z-index:3;right:64px;top:204px;width:138px;height:123px;pointer-events:none}
+.mini-graphic{position:absolute;z-index:3;right:64px;top:204px;width:112px;height:100px;pointer-events:none}
 .mini-graphic svg{width:100%;height:100%;display:block;overflow:visible}
 .rows{margin-top:36px;z-index:3;display:flex;flex-direction:column;gap:22px}
 .row{position:relative;display:flex;gap:28px;align-items:flex-start;padding:30px 36px;border:2px solid rgba(22,19,14,.08);border-left:14px solid __ACCENT__;border-radius:32px;box-shadow:0 16px 34px rgba(22,19,14,.09);overflow:hidden}
@@ -167,6 +168,34 @@ h2{max-width:720px;font-size:92px;line-height:1;font-weight:900;letter-spacing:-
 .hero .sub{position:relative;z-index:8}
 .eyebrow-row{margin-top:34px}.eyebrow-row .eyebrow{margin-top:0}
 .hero .eyebrow{margin-top:0}
+/* v30 inner: big question, stat band, low text */
+.slide.inner-v30 h2{font-size:102px;max-width:800px;line-height:.96}
+.slide.inner-v30 .rows{margin-top:26px;gap:20px}
+.slide.inner-v30 .row h3{font-size:48px}
+.slide.inner-v30 .row p{font-size:36px;line-height:1.32}
+.stat-band{width:790px;margin-top:30px;z-index:3;position:relative;display:flex;align-items:center;gap:30px;background:__ACCENT__;color:#fff;border-radius:36px;padding:30px 44px;box-shadow:0 22px 44px rgba(22,19,14,.18)}
+.stat-band b{font-size:104px;font-weight:900;letter-spacing:-4px;line-height:.92;white-space:nowrap}
+.stat-band b.stat-long{font-size:72px;letter-spacing:-2px}
+.stat-band span{font-size:34px;font-weight:750;line-height:1.25;text-transform:lowercase}
+.stat-band .stat-note{margin-left:auto;font-family:SerifIt,serif;font-style:italic;font-size:34px;opacity:.92;text-align:right}
+.slide.compact.inner-v30 h2{font-size:82px}
+.slide.compact .stat-band{padding:22px 36px;margin-top:20px}
+.slide.compact .stat-band b{font-size:80px}
+.slide.compact .stat-band b.stat-long{font-size:58px}
+.slide.compact .stat-band span{font-size:29px}
+
+.slide.inner-v30 .row{padding:24px 36px 24px 64px}
+.slide.compact.inner-v30 h2{font-size:74px}
+.slide.compact.inner-v30 .row{padding:16px 30px 16px 56px}
+.slide.compact.inner-v30 .row h3{font-size:38px}
+.slide.compact.inner-v30 .row p{font-size:30px}
+.slide.compact.inner-v30 .rows{gap:14px;margin-top:18px}
+.slide.compact.inner-v30 .stat-band{padding:16px 32px;margin-top:16px}
+.slide.compact.inner-v30 .stat-band b{font-size:64px}
+.slide.compact.inner-v30 .stat-band b.stat-long{font-size:48px}
+.slide.compact.inner-v30 .docs{margin-top:12px;padding-top:10px}
+.slide.compact.inner-v30 .chip{font-size:22px;padding:7px 18px}
+
 """
 
 
@@ -231,8 +260,8 @@ def rows_slide(s, i, n, deadline, mini=""):
     plain = clean(s.get("plain", "")).lower()
     accent = clean(s.get("accent", "")).lower()
     body = ""
-    for idx, r in enumerate(s.get("rows", [])[:4]):
-        desc = clean(r.get("s", ""))
+    for idx, r in enumerate(select_inner_rows(s.get("rows", []))):
+        desc = short_desc(r.get("s", ""))
         num = esc(clean(r.get("n", "")) or f"{idx + 1:02d}")
         body += (f'<div class="row tint{idx % 4}">'
                  f'<div class="n">{row_icon(clean(r.get("b", "")) + " " + desc)}'
@@ -246,15 +275,15 @@ def rows_slide(s, i, n, deadline, mini=""):
         docs = (f'<div class="docs"><div class="docs-title">Documents</div>'
                 f'<div class="chips">{chips}</div></div>')
     inner = f"""{head(i, n, 0, s.get("tag", ""), inner=True)}
-<h2>{esc(plain)} <span class="serif">{esc(accent)}</span></h2>{scribble_svg()}
+{inner_title_html(s)}{stat_band_html(s, "details in caption" if s.get("kind")=="funding" else "")}
 <div class="rows ruled{" has-docs" if docs else ""}">{body}</div>{docs}
 {foot(foot_left_for(deadline), i, n)}"""
-    return f'<section class="slide alt">{mini}{inner}</section>'
+    return f'<section class="slide alt inner-v30">{mini}{inner}</section>'
 
 
 def dates_slide(s, i, n, deadline, mini=""):
     body = ""
-    for idx, r in enumerate(s.get("rows", [])[:4]):
+    for idx, r in enumerate(select_inner_rows(s.get("rows", []))):
         hot = "hot" if r.get("tag", ["", ""])[1].lower() == "deadline" else ""
         num = esc(clean(r.get("n", "")) or f"{idx + 1:02d}")
         body += (f'<div class="row date-row tint{idx % 4} {hot}">'
@@ -270,10 +299,10 @@ def dates_slide(s, i, n, deadline, mini=""):
     if s.get("warning"):
         save = f'<div class="warning">{esc(clean(s["warning"]))}</div>' + save
     inner = f"""{head(i, n, 0, s.get("tag", "Deadlines"), inner=True)}
-<h2>key <span class="serif">dates</span></h2>{scribble_svg()}
+{inner_title_html(s)}{stat_band_html(s, "save this")}
 <div class="rows date-rows ruled">{body}</div>{save}
 {foot(foot_left_for(deadline), i, n)}"""
-    return f'<section class="slide">{mini}{inner}</section>'
+    return f'<section class="slide inner-v30">{mini}{inner}</section>'
 
 
 def cta_slide(s, i, n, graphic, side, decor, hook, country=""):
@@ -297,7 +326,7 @@ OVERLAP_JS = """() => {
   const pairs = [['.rows','.docs'],['.docs','.foot'],['.rows','.foot'],
     ['.head','h1'],['.head','h2'],['.head','.eyebrow'],['h2','.rows'],
     ['.saveprompt','.foot'],['.warning','.foot'],['.decor-row','.foot'],
-    ['.decor-row','.sub'],['.decor-row','h1'],['.kw','.foot'],['.path','.foot'],['.cert-cards','.sub'],['.cert-cards','.foot'],['.cert-cards','.arch-graphic'],['.arch-graphic','h1'],['.arch-graphic','.sub'],['.arch-graphic','.eyebrow'],['.arch-graphic','.head'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker'],['.designed-graphic','.flag-wrap'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.designed-graphic','.big'],['.designed-graphic','.cta-card'],['.cta-card','.foot'],['.kw','.cta-card'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs']];
+    ['.decor-row','.sub'],['.decor-row','h1'],['.kw','.foot'],['.path','.foot'],['.cert-cards','.sub'],['.cert-cards','.foot'],['.cert-cards','.arch-graphic'],['.arch-graphic','h1'],['.arch-graphic','.sub'],['.arch-graphic','.eyebrow'],['.arch-graphic','.head'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker'],['.designed-graphic','.flag-wrap'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.designed-graphic','.big'],['.designed-graphic','.cta-card'],['.cta-card','.foot'],['.kw','.cta-card'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs'],['.stat-band','.rows'],['.stat-band','.foot'],['h2','.stat-band'],['.mini-graphic','.stat-band']];
   const bad = [];
   document.querySelectorAll('.slide').forEach((sl, i) => {
     for (const [a, b] of pairs) {

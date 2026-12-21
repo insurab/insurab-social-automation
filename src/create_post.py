@@ -1026,7 +1026,7 @@ def build_content(f):
     for i, r in enumerate(rows, 1):
         r["n"] = f"{i:02d}"
     slides.append({"type": "rows", "kind": "funding", "tag": "Benefits",
-                   "plain": "What you", "accent": "get", "rows": rows,
+                   "plain": "what do you", "accent": "get?", "rows": rows,
                    "big": big})
 
     elig = [e for e in f["Eligibility"]
@@ -1058,8 +1058,8 @@ def build_content(f):
     how_first = make_rows(f["How"], 1, require_desc=True)
     slides.append({"type": "rows", "kind": "eligibility",
                    "tag": "Eligibility · Documents" if docs else "Eligibility",
-                   "plain": "Who can",
-                   "accent": "join" if is_course_list(f) else "apply",
+                   "plain": "can you",
+                   "accent": "join?" if is_course_list(f) else "apply?",
                    "rows": rows,
                    "big": big, "documents": docs,
                    "how_first": how_first[0] if how_first else None})
@@ -1100,7 +1100,8 @@ def build_content(f):
         date_rows = [{"n": "01", "b": "Application deadline",
                       "s": esc(f["Deadline"]), "tag": ["t4", "Deadline"]}]
     slides.append({"type": "dates", "kind": "dates", "tag": "Deadlines",
-                   "plain": "Key", "accent": "dates", "rows": date_rows,
+                   "plain": "when can you" if is_course_list(f) else "when does it",
+                   "accent": "start?" if is_course_list(f) else "close?", "rows": date_rows,
                    "big": big, "warning": esc(warning),
                    "save": ("Save this post before the deadline."
                             if _deadline_date(f)
@@ -1685,6 +1686,23 @@ def qa_checklist(content, f=None):
         and "fetch_real_photos" not in css_src
         and 'class="photo' not in css_src,
         _v29_detail)
+
+    # v30 inner slides 2-4: big question title, one idea, big stat
+    # band, max 3 short rows, small graphic, colour variation.
+    _titles=[(html.unescape(x.get("plain",""))+" "+html.unescape(x.get("accent",""))).strip().lower()
+             for x in slides[1:4]]
+    add("v30 inner big question title, stat band, max3 short rows (both styles)",
+        len(_titles)==3 and all(t.endswith("?") for t in _titles)
+        and "def stat_band_html" in css_src and "def select_inner_rows" in css_src
+        and "def short_desc" in css_src and "def inner_title_html" in css_src
+        and ".stat-band{" in css_src.replace(" ","")
+        and ".stat-band{" in c2_all_src.replace(" ","")
+        and ".slide.inner-v30h2{font-size:104px" in css_src.replace(" ","")
+        and ".slide.inner-v30h2{font-size:102px" in c2_all_src.replace(" ","")
+        and "inner-v30" in css_src and "inner-v30" in c2_all_src
+        and "stat_band_html(s" in css_src and "stat_band_html(s" in c2_all_src
+        and "mini_graphic_html" in css_src,
+        " | ".join(_titles))
     add("v12 decor rotation (blob/cert/sticker, no skyline/arch)",
         "def decor_for" in css_src and ".blob{" in css_src
         and ".cert{" in css_src and "skyline_svg" not in css_src

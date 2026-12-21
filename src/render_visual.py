@@ -499,7 +499,7 @@ h2 .serif{color:__ACCENT__}
 .designed-graphic{position:absolute;z-index:2;right:22px;bottom:192px;width:410px;height:463px;pointer-events:none}
 .graphic-left{left:22px;right:auto}
 .designed-graphic svg{width:100%;height:100%;display:block;overflow:visible}
-.mini-graphic{position:absolute;z-index:3;right:64px;top:204px;width:138px;height:123px;pointer-events:none}
+.mini-graphic{position:absolute;z-index:3;right:64px;top:204px;width:112px;height:100px;pointer-events:none}
 .mini-graphic svg{width:100%;height:100%;display:block;overflow:visible}
 
 /* v29 cover: giant stacked hook LEFT, designed graphic in an
@@ -663,6 +663,35 @@ h2 .serif{color:__ACCENT__}
 .slide.v2 .row{flex-direction:column;align-items:flex-start;gap:16px}
 .slide.v2 .row .rtext{margin-left:0}
 .slide.v2 .row-wide{flex-direction:row;align-items:center}
+/* v30 inner slides: big question title, one idea, big stat band,
+   max 3 short rows, low text (details in caption) */
+.slide.inner-v30 h2{font-size:104px;max-width:800px;line-height:.96}
+.slide.inner-v30 .rows{margin-top:26px;gap:20px;justify-content:flex-start}
+.slide.inner-v30 .row h3{font-size:50px}
+.slide.inner-v30 .row p{font-size:37px;line-height:1.32}
+.stat-band{width:790px;margin-top:30px;z-index:8;display:flex;align-items:center;gap:30px;background:__ACCENT__;color:#fff;border-radius:36px;padding:30px 44px;box-shadow:0 22px 44px rgba(22,19,14,.18)}
+.stat-band b{font-size:104px;font-weight:900;letter-spacing:-4px;line-height:.92;white-space:nowrap}
+.stat-band b.stat-long{font-size:72px;letter-spacing:-2px}
+.stat-band span{font-size:34px;font-weight:750;line-height:1.25;text-transform:lowercase}
+.stat-band .stat-note{margin-left:auto;font-family:SerifIt,serif;font-style:italic;font-size:34px;opacity:.92;text-align:right}
+.slide.inner-v30 .docs{margin-top:22px}
+.slide.compact.inner-v30 h2{font-size:84px}
+.slide.compact .stat-band{padding:22px 36px;margin-top:20px}
+.slide.compact .stat-band b{font-size:80px}
+.slide.compact .stat-band b.stat-long{font-size:58px}
+.slide.compact .stat-band span{font-size:29px}
+.slide.inner-v30 .row{padding:24px 36px 24px 64px}
+.slide.compact.inner-v30 h2{font-size:74px}
+.slide.compact.inner-v30 .row{padding:16px 30px 16px 56px}
+.slide.compact.inner-v30 .row h3{font-size:38px}
+.slide.compact.inner-v30 .row p{font-size:30px}
+.slide.compact.inner-v30 .rows{gap:14px;margin-top:18px}
+.slide.compact.inner-v30 .stat-band{padding:16px 32px;margin-top:16px}
+.slide.compact.inner-v30 .stat-band b{font-size:64px}
+.slide.compact.inner-v30 .stat-band b.stat-long{font-size:48px}
+.slide.compact.inner-v30 .docs{margin-top:12px;padding-top:10px}
+.slide.compact.inner-v30 .chip{font-size:22px;padding:7px 18px}
+
 """
 
 
@@ -1047,13 +1076,58 @@ def row_icon(text):
             'stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg>')
 
 
+
+def short_desc(text, words=13):
+    """Low-text inner rows: first complete clause, never cut mid-phrase.
+    Full detail stays in caption/article."""
+    t=clean(text)
+    if len(t.split())<=words: return t
+    clause=re.split(r"(?<=[.!?])\s+|;\s+|\s+—\s+",t)[0].strip()
+    if 4<=len(clause.split())<=words:
+        return clause if clause.endswith((".", "!", "?")) else clause+"."
+    return t  # verified line kept whole rather than truncated
+
+def select_inner_rows(rows, limit=3):
+    """One idea per slide: max 3 rows, not-covered always kept."""
+    rows=list(rows or [])
+    if len(rows)<=limit: return rows
+    keep=rows[:limit]
+    nc=[r for r in rows if "not covered" in clean(r.get("b","")).lower()]
+    if nc and nc[0] not in keep: keep[-1]=nc[0]
+    return keep
+
+def stat_band_html(s, note=""):
+    big=s.get("big") or {}
+    value=clean(str(big.get("value",""))); label=clean(str(big.get("label","")))
+    # v30: different stat per inner slide, all from verified rows
+    if s.get("kind")=="eligibility":
+        docs=s.get("documents") or []
+        if docs: value, label = str(len(docs)), "documents to prepare"
+        else: value, label = str(len(s.get("rows",[]))), "checks before you join"
+    elif s.get("kind")=="dates":
+        rows=s.get("rows",[])
+        dl=next((r for r in rows if "deadline" in clean(r.get("b","")).lower()), rows[0] if rows else {})
+        m=re.search(r"\d{1,2} [A-Z][a-z]{2} 20\d{2}", clean(dl.get("s","")))
+        if m: value, label = m.group(0), clean(dl.get("b","deadline")).lower()
+        elif rows: value, label = "anytime", "self-paced, no deadline"
+    if not value: return ""
+    cls="stat-long" if len(value)>9 else ""
+    return (f'<div class="stat-band"><b class="{cls}">{esc(value)}</b>'
+            f'<span>{esc(label)}</span>'
+            + (f'<div class="stat-note">{esc(note)}</div>' if note else "")
+            + '</div>')
+
+def inner_title_html(s):
+    plain=clean(s.get("plain","")).lower(); accent=clean(s.get("accent","")).lower()
+    return f'<h2>{esc(plain)} <span class="serif">{esc(accent)}</span></h2>{scribble_svg()}'
+
 def rows_slide(s, i, n, deadline, variant, graphic=None, side="right", mini=""):
     plain = clean(s.get("plain", "")).lower()
     accent = clean(s.get("accent", "")).lower()
     body = ""
-    rows_list = s.get("rows", [])[:4]
+    rows_list = select_inner_rows(s.get("rows", []))
     for idx, r in enumerate(rows_list):  # every row, incl. not-covered
-        desc = clean(r.get("s", ""))
+        desc = short_desc(r.get("s", ""))
         wide = " row-wide" if variant == 2 and len(rows_list) == 3 and idx == 2 else ""
         num = esc(clean(r.get("n", "")) or f"{idx+1:02d}")
         body += (f'<div class="row tint{idx % 4}{wide}">'
@@ -1067,21 +1141,18 @@ def rows_slide(s, i, n, deadline, variant, graphic=None, side="right", mini=""):
                         for d in s["documents"])
         docs = (f'<div class="docs"><div class="docs-title">Documents</div>'
                 f'<div class="chips">{chips}</div></div>')
-    strip = ""
-    if s.get("kind") == "funding" and len(rows_list) <= 3 and s.get("big") and re.search(r"[€$£¥]", s["big"]["value"]):
-        strip = (f'<div class="bigstrip"><b>{esc(s["big"]["value"])}</b>'
-                 f'<span>{esc(s["big"]["label"])}</span></div>')
+    strip = stat_band_html(s, "details in caption") if s.get("kind")=="funding" else stat_band_html(s)
     inner = f"""{head(i, n, variant, s.get("tag", ""), inner=True)}
-<h2>{esc(plain)} <span class="serif">{esc(accent)}</span></h2>{scribble_svg()}
-<div class="rows ruled{" has-docs" if docs else ""}">{body}</div>{docs}{strip}
+{inner_title_html(s)}{strip}
+<div class="rows ruled{" has-docs" if docs else ""}">{body}</div>{docs}
 {foot(foot_left_for(deadline), i, n)}"""
-    cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
-    return f'<section class="{cls}">{mini}{inner}</section>' 
+    cls = f"slide inner-v30 v{variant}" + (" inner-cream" if variant == 1 else "")
+    return f'<section class="{cls}">{mini}{inner}</section>'
 
 
 def dates_slide(s, i, n, deadline, variant, graphic=None, side="right", mini=""):
     body = ""
-    for idx, r in enumerate(s.get("rows", [])[:4]):
+    for idx, r in enumerate(select_inner_rows(s.get("rows", []))):
         hot = "hot" if r.get("tag", ["", ""])[1].lower() == "deadline" else ""
         body += (f'<div class="row date-row tint{idx % 4} {hot}"><div>'
                  f'<div class="dlabel">{esc(clean(r.get("b", "")))}</div>'
@@ -1094,11 +1165,11 @@ def dates_slide(s, i, n, deadline, variant, graphic=None, side="right", mini="")
     if s.get("warning"):
         save = f'<div class="warning">{esc(clean(s["warning"]))}</div>' + save
     inner = f"""{head(i, n, variant, s.get("tag", "Deadlines"), inner=True)}
-<h2>key <span class="serif">dates</span></h2>{scribble_svg()}
+{inner_title_html(s)}{stat_band_html(s, "save this")}
 <div class="rows date-rows ruled">{body}</div>{save}
 {foot(foot_left_for(deadline), i, n)}"""
-    cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
-    return f'<section class="{cls}">{mini}{inner}</section>' 
+    cls = f"slide inner-v30 v{variant}" + (" inner-cream" if variant == 1 else "")
+    return f'<section class="{cls}">{mini}{inner}</section>'
 
 
 def cta_slide(s, i, n, graphic, variant, side="right"):
@@ -1192,7 +1263,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
             ['.warning','.foot'],['.bigstrip','.foot'],
             ['.blob','.sub'],['.blob','.foot'],['.blob','h1'],
             ['.cert','.sub'],['.cert','.foot'],
-            ['.sticker-cover','.sub'],['.sticker-cover','.foot'],['.cert-cards','.sub'],['.cert-cards','.foot'],['.cert-cards','.arch-graphic'],['.arch-graphic','h1'],['.arch-graphic','.sub'],['.arch-graphic','.eyebrow'],['.arch-graphic','.head'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker-cover'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.designed-graphic','.big'],['.designed-graphic','.cta-card'],['.cta-card','.foot'],['.kw','.cta-card'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs']];
+            ['.sticker-cover','.sub'],['.sticker-cover','.foot'],['.cert-cards','.sub'],['.cert-cards','.foot'],['.cert-cards','.arch-graphic'],['.arch-graphic','h1'],['.arch-graphic','.sub'],['.arch-graphic','.eyebrow'],['.arch-graphic','.head'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker-cover'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.designed-graphic','.big'],['.designed-graphic','.cta-card'],['.cta-card','.foot'],['.kw','.cta-card'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs'],['.stat-band','.rows'],['.stat-band','.foot'],['h2','.stat-band'],['.mini-graphic','.stat-band']];
           const bad = [];
           document.querySelectorAll('.slide').forEach((sl, i) => {
             for (const [a, b] of pairs) {
