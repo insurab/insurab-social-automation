@@ -553,12 +553,12 @@ GENERIC_KW = {"scholarship", "scholarships", "fellowship", "internship",
               "send", "get", "insurab", "course"}
 
 # v23 professional CTA wording (both styles, Khalid 2026-12-21):
-# "get the link / comment COURSES / We will send you the full
-# guide link." Never "comment this word", never "i'll dm you the
+# "get the link / comment COURSES / We will send you the link."
+# Never "comment this word", never "i'll dm you the
 # link to the article", never a generic keyword like FREE.
 CTA_EYEBROW = "get the link"
 CTA_HEADING = "comment"
-CTA_TEXT = "We will send you the full guide link."
+CTA_TEXT = "We will send you the link."
 
 def is_course_list(f):
     title = f.get("Title", "").lower()
@@ -1246,6 +1246,9 @@ def validate_content(content):
         if (_cta.get("cta_eyebrow"), _cta.get("cta_heading"),
                 _cta.get("cta_text")) != (CTA_EYEBROW, CTA_HEADING, CTA_TEXT):
             issues.append(f"CTA wording not professional: {_cta!r}")
+        if re.search(r"\bguide\b", " ".join(str(_cta.get(k, "")) for k in
+                     ("cta_eyebrow", "cta_heading", "cta_text")), re.I):
+            issues.append(f"guide word in CTA: {_cta!r}")
     for idx, minimum in ((1, 2), (2, 2), (3, 1)):
         if len(slides) > idx and len(slides[idx].get("rows", [])) < minimum:
             issues.append(f"slide {idx + 1}: only "
@@ -1353,7 +1356,7 @@ def qa_checklist(content, f=None):
             f"{_hook} / {content['keyword']}")
     add("specific keyword (not country/common)",
         content["keyword"].lower() not in GENERIC_KW, content["keyword"])
-    add("CTA shows exact guide path",
+    add("CTA shows exact path",
         bool(content.get("path")) and content["path"] != "/", content.get("path", ""))
     _cta_src = ""
     for _name in ("render_visual.py", "render_carousel2.py"):
@@ -1363,9 +1366,11 @@ def qa_checklist(content, f=None):
         except Exception:
             pass
     _cta_slide = slides[4] if len(slides) > 4 else {}
-    add("v23 professional CTA both styles (get the link / comment KEYWORD / full guide link, no article/dm/generic FREE)",
+    add("v25 professional CTA both styles (get the link / comment KEYWORD / send you the link, no guide/article/dm/generic FREE)",
         _cta_src.count("get the link") >= 2
-        and _cta_src.count("We will send you the full guide link.") >= 2
+        and _cta_src.count("We will send you the link.") >= 2
+        and "full guide" not in _cta_src.lower()
+        and "FULL GUIDE" not in _cta_src
         and "comment this" not in _cta_src.lower()
         and "dm you the link" not in _cta_src.lower()
         and "link to the article" not in _cta_src.lower()
@@ -1494,6 +1499,28 @@ def qa_checklist(content, f=None):
         and "cta=True" in css_src and "cta=True" in c2_all_src
         and (not f or f.get("_graphic_side") in (None, "left", "right")),
         str((f or {}).get("_graphic_side")))
+    add("v25 small designed graphics every inner slide, CTA graphic, no guide in CTA",
+        "def mini_graphic_html" in css_src
+        and ".mini-graphic{position:absolute" in css_src.replace(" ", "")
+        and ".mini-graphic{position:absolute" in c2_all_src.replace(" ", "")
+        and css_src.count("mini_graphic_html(kind") >= 2
+        and c2_all_src.count("mini_graphic_html(kind") >= 2
+        and "mini-graphic" in css_src and "mini-graphic" in c2_all_src
+        and "['.mini-graphic','h2']" in css_src
+        and "['.mini-graphic','h2']" in c2_all_src
+        and "We will send you the link." in css_src
+        and "We will send you the link." in c2_all_src
+        and "full guide" not in css_src.lower()
+        and "full guide" not in c2_all_src.lower()
+        and not re.search(r"\bguide\b", _cta_slide.get("cta_text", ""), re.I)
+        and _cta_slide.get("cta_text") == "We will send you the link.")
+    add("v25 CTA designed graphic differs from cover graphic (all styles)",
+        "def _g_icon_cta" in css_src
+        and "_g_icon_cta(kind) if cta" in css_src
+        and 'data-graphic-variant="{variant}"' in css_src
+        and 'variant = "cta" if cta else "cover"' in css_src
+        and "designed_graphic_html(kind, cta_side, country, cta=True" in css_src
+        and "designed_graphic_html(kind, cta_side, country, cta=True" in c2_all_src)
     add("v12 decor rotation (blob/cert/sticker, no skyline/arch)",
         "def decor_for" in css_src and ".blob{" in css_src
         and ".cert{" in css_src and "skyline_svg" not in css_src

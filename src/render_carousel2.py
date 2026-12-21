@@ -10,7 +10,8 @@ from render_visual import (
     ASSETS, blob_html, cert_html, clean, confetti_html, decor_for,
     designed_graphic_html, esc, eyebrow_html, flag_html,
     file_url, foot, foot_left_for, graphic_kind_for, graphic_side_for,
-    head, highlight_for, row_icon, scribble_svg, sticker_html)
+    head, highlight_for, mini_graphic_html, row_icon, scribble_svg,
+    sticker_html)
 
 WARM = "#f2ece0"          # warm off-white, every slide (no navy slide)
 INK = "#16130e"
@@ -37,11 +38,13 @@ h1 .serif,h2 .serif{font-family:SerifIt,serif;font-style:italic;font-weight:700;
 h1 .mark{background:__HL__;border-radius:18px;padding:0 14px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .sub{font-size:40px;line-height:1.32;font-weight:600;color:#2a251c;margin-top:30px;max-width:760px;z-index:3}
 .warning{margin-top:26px;align-self:flex-start;background:#fff;border:2px solid __ACCENT__;color:#16130e;border-radius:18px;padding:16px 24px;font-size:30px;font-weight:750;z-index:3}
-h2{font-size:92px;line-height:1;font-weight:900;letter-spacing:-2.5px;text-transform:lowercase;margin-top:26px;z-index:3}
+h2{max-width:720px;font-size:92px;line-height:1;font-weight:900;letter-spacing:-2.5px;text-transform:lowercase;margin-top:26px;z-index:3}
 .scribble{margin-top:14px;z-index:3}
 .designed-graphic{position:absolute;z-index:2;right:22px;bottom:192px;width:410px;height:463px;pointer-events:none}
 .graphic-left{left:22px;right:auto}
 .designed-graphic svg{width:100%;height:100%;display:block;overflow:visible}
+.mini-graphic{position:absolute;z-index:3;right:64px;top:204px;width:138px;height:123px;pointer-events:none}
+.mini-graphic svg{width:100%;height:100%;display:block;overflow:visible}
 .rows{margin-top:36px;z-index:3;display:flex;flex-direction:column;gap:22px}
 .row{position:relative;display:flex;gap:28px;align-items:flex-start;padding:30px 36px;border:2px solid rgba(22,19,14,.08);border-left:14px solid __ACCENT__;border-radius:32px;box-shadow:0 16px 34px rgba(22,19,14,.09);overflow:hidden}
 
@@ -183,7 +186,7 @@ def cover_slide(f, content, i, n, graphic, side, decor, country=""):
             f'{confetti_html(f.get("Title",""))}{graphic}{inner}</section>')
 
 
-def rows_slide(s, i, n, deadline):
+def rows_slide(s, i, n, deadline, mini=""):
     plain = clean(s.get("plain", "")).lower()
     accent = clean(s.get("accent", "")).lower()
     body = ""
@@ -205,10 +208,10 @@ def rows_slide(s, i, n, deadline):
 <h2>{esc(plain)} <span class="serif">{esc(accent)}</span></h2>{scribble_svg()}
 <div class="rows ruled{" has-docs" if docs else ""}">{body}</div>{docs}
 {foot(foot_left_for(deadline), i, n)}"""
-    return f'<section class="slide alt">{inner}</section>'
+    return f'<section class="slide alt">{mini}{inner}</section>'
 
 
-def dates_slide(s, i, n, deadline):
+def dates_slide(s, i, n, deadline, mini=""):
     body = ""
     for idx, r in enumerate(s.get("rows", [])[:4]):
         hot = "hot" if r.get("tag", ["", ""])[1].lower() == "deadline" else ""
@@ -229,7 +232,7 @@ def dates_slide(s, i, n, deadline):
 <h2>key <span class="serif">dates</span></h2>{scribble_svg()}
 <div class="rows date-rows ruled">{body}</div>{save}
 {foot(foot_left_for(deadline), i, n)}"""
-    return f'<section class="slide">{inner}</section>'
+    return f'<section class="slide">{mini}{inner}</section>'
 
 
 def cta_slide(s, i, n, graphic, side, decor, hook, country=""):
@@ -240,7 +243,7 @@ def cta_slide(s, i, n, graphic, side, decor, hook, country=""):
 <div class="eyebrow">{esc(clean(s.get("cta_eyebrow", "get the link")))}</div>
 <div class="big">{esc(clean(s.get("cta_heading", "comment")))}</div>{scribble_svg()}
 <div class="kw" style="font-size:{kw_size}px">&ldquo;{esc(kw)}&rdquo;</div>
-<p>We will send you the full guide link.</p>
+<p>We will send you the link.</p>
 <div class="path">insurab.com{esc(path)}</div>
 {_decor_html(2 if clean(hook.get('date','')).upper() in ('SELF-PACED','NO DEADLINE') else (0 if decor != 0 else 2), hook, side, country)}
 {foot("insurab.com", i, n)}"""
@@ -252,7 +255,7 @@ OVERLAP_JS = """() => {
   const pairs = [['.rows','.docs'],['.docs','.foot'],['.rows','.foot'],
     ['.head','h1'],['.head','h2'],['.head','.eyebrow'],['h2','.rows'],
     ['.saveprompt','.foot'],['.warning','.foot'],['.decor-row','.foot'],
-    ['.decor-row','.sub'],['.decor-row','h1'],['.kw','.foot'],['.path','.foot'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker'],['.designed-graphic','.flag-wrap'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw']];
+    ['.decor-row','.sub'],['.decor-row','h1'],['.kw','.foot'],['.path','.foot'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker'],['.designed-graphic','.flag-wrap'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs']];
   const bad = [];
   document.querySelectorAll('.slide').forEach((sl, i) => {
     for (const [a, b] of pairs) {
@@ -319,7 +322,7 @@ def render_carousel2(f, content, outdir, country="", url=""):
     f["_graphic_side"] = side
     f["_variant"] = 0
     cover_graphic = designed_graphic_html(kind, side, country)
-    cta_graphic = designed_graphic_html(kind, cta_side, country, cta=True, label="FULL GUIDE")
+    cta_graphic = designed_graphic_html(kind, cta_side, country, cta=True, label="GET THE LINK")
     print(f"carousel2 v24 designed-graphic={kind} decor={decor} accent={accent} highlight={hl} graphic_side={side} cta_side={cta_side} people_photos=none")
     slides = content["slides"]
     n = len(slides)
@@ -330,12 +333,15 @@ def render_carousel2(f, content, outdir, country="", url=""):
             sections.append(cover_slide(f, content, i, n, cover_graphic,
                                         side, decor, country))
         elif s["type"] == "dates":
-            sections.append(dates_slide(s, i, n, deadline))
+            sections.append(dates_slide(s, i, n, deadline,
+                                        mini=mini_graphic_html(kind, "dates", country)))
         elif s["type"] == "cta":
             sections.append(cta_slide(s, i, n, cta_graphic, cta_side,
                                       decor, slides[0], country))
         else:
-            sections.append(rows_slide(s, i, n, deadline))
+            ctx = "eligibility" if i == 3 else "benefits"
+            sections.append(rows_slide(s, i, n, deadline,
+                                       mini=mini_graphic_html(kind, ctx, country)))
     css = (CSS.replace("__FONTS__", file_url(os.path.join(ASSETS, "fonts")))
               .replace("__HL__", hl).replace("__ACCENT__", accent))
     body_html = "".join(sections).replace("__ACCENT__", accent)

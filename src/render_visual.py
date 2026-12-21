@@ -161,16 +161,42 @@ def _g_icon(kind):
         return '<circle cx="128" cy="132" r="62" fill="#ffd23f"/><path d="M230 430V205M230 205l-88-62M230 205l96-48M230 205l-8 108" stroke="#16130e" stroke-width="15" stroke-linecap="round"/><path d="M285 390c82-18 112-82 104-160-78 8-132 52-140 126 42-48 78-76 118-92-44 34-78 76-98 128z" fill="__ACCENT__"/>'
     return None
 
+
+def _g_icon_cta(kind):
+    """CTA motif deliberately DIFFERENT from cover motif, same subject."""
+    if kind=="ai-course":
+        return _g_certificate(58,118,1.05)+_g_chip(356,392,"AI")
+    if kind=="course":
+        return _g_certificate(72,96,1.02)+_g_laptop(150,330,.62)
+    if kind in ("lab","internship"):
+        return _g_card(92,66,276,360,"#fffdf6",36)+'<circle cx="230" cy="176" r="62" fill="none" stroke="__ACCENT__" stroke-width="10"/><ellipse cx="230" cy="176" rx="96" ry="34" fill="none" stroke="#ffd23f" stroke-width="8" transform="rotate(-18 230 176)"/><circle cx="230" cy="176" r="18" fill="__ACCENT__"/><path d="M142 302h176M142 348h118" stroke="__ACCENT__" stroke-width="12" stroke-linecap="round"/>'
+    if kind=="medical":
+        return _g_card(58,110,344,280,"#fffdf6",36)+'<path d="M92 250h72l34-72 52 128 36-56h82" fill="none" stroke="__ACCENT__" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/><circle cx="368" cy="118" r="52" fill="#ffd23f"/><path d="M368 88v60M338 118h60" stroke="#16130e" stroke-width="16" stroke-linecap="round"/>'
+    if kind=="space":
+        return '<circle cx="218" cy="252" r="118" fill="__ACCENT__"/><ellipse cx="218" cy="252" rx="190" ry="52" fill="none" stroke="#ffd23f" stroke-width="14" transform="rotate(-16 218 252)"/><circle cx="178" cy="218" r="24" fill="#f7f1e3" opacity=".75"/><circle cx="386" cy="96" r="16" fill="#ffd23f"/><circle cx="64" cy="116" r="11" fill="__ACCENT__"/>'
+    if kind=="engineering":
+        return '<circle cx="218" cy="238" r="118" fill="none" stroke="__ACCENT__" stroke-width="48" stroke-dasharray="48 34"/><circle cx="218" cy="238" r="58" fill="#ffd23f" stroke="#16130e" stroke-width="8"/><text x="218" y="262" text-anchor="middle" font-family="Inter,sans-serif" font-size="54" font-weight="900" fill="#16130e">&lt;/&gt;</text>'
+    if kind=="business":
+        return '<circle cx="190" cy="238" r="118" fill="#ffd23f" stroke="#16130e" stroke-width="8"/><text x="190" y="292" text-anchor="middle" font-family="Inter,sans-serif" font-size="140" font-weight="900" fill="#16130e">$</text><path d="M300 356l58-58 34 24 52-70" fill="none" stroke="__ACCENT__" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>'
+    if kind=="law":
+        return _g_columns(72,96,1.02)+'<path d="M150 392h160" stroke="#ffd23f" stroke-width="14" stroke-linecap="round"/>'
+    if kind=="climate":
+        return '<path d="M150 430c120-24 176-118 164-252-112 10-188 76-200 182 58-68 110-108 168-132-62 48-110 108-140 182z" fill="__ACCENT__"/><circle cx="356" cy="104" r="52" fill="#ffd23f"/>'
+    if kind=="opportunity":
+        return _g_cap(58,110,1.0)+_g_plane(190,300,.82)
+    return None
+
 def designed_graphic_html(kind, side="right", country="", cta=False, label=""):
     """Professional inline SVG only. No people, no stock/building photo."""
     labels={"ai-course":"AI + CERTIFICATE","course":"ONLINE COURSE","lab":"RESEARCH LAB","internship":"INTERNSHIP","medical":"HEALTH","space":"SPACE","engineering":"ENGINEERING","business":"BUSINESS","law":"LAW + POLICY","climate":"CLIMATE","scholarship":"STUDY ABROAD","opportunity":"OPPORTUNITY"}
-    motif=_g_icon(kind)
-    if motif is None:  # scholarship / opportunity: passport, plane, cap/columns
+    motif=_g_icon_cta(kind) if cta else _g_icon(kind)
+    if motif is None:  # scholarship: cover passport, CTA columns (different)
         motif=(_g_passport(38,92,country)+_g_plane(238,58,.78)+_g_cap(150,372,.72)) if not cta else (_g_columns(72,118,.95)+_g_plane(210,330,.82)+_g_cap(42,58,.62))
-    elif cta:
-        motif=motif+'<g transform="translate(318 382)"><circle r="58" fill="#ffd23f" stroke="#16130e" stroke-width="7"/><path d="M-28 2l20 20 38-42" fill="none" stroke="#16130e" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/></g>'
+    if cta:
+        motif=motif+'<g transform="translate(392 392)"><circle r="46" fill="#ffd23f" stroke="#16130e" stroke-width="7"/><path d="M-22 2l16 16 30-34" fill="none" stroke="#16130e" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></g>'
     chip_label=esc(label or labels.get(kind,"OPPORTUNITY"))
-    return f"""<div class="designed-graphic graphic-{side}" data-graphic="{esc(kind)}" aria-hidden="true">
+    variant = "cta" if cta else "cover"
+    return f"""<div class="designed-graphic graphic-{side}" data-graphic="{esc(kind)}" data-graphic-variant="{variant}" aria-hidden="true">
     <svg viewBox="0 0 460 520" role="img" aria-label="Designed {esc(kind)} graphic">
     <circle cx="232" cy="262" r="205" fill="__ACCENT__" opacity=".13"/>
     <circle cx="232" cy="262" r="205" fill="none" stroke="__ACCENT__" stroke-width="4" stroke-dasharray="4 16" opacity=".55"/>
@@ -178,6 +204,40 @@ def designed_graphic_html(kind, side="right", country="", cta=False, label=""):
     <path d="M38 438c70-34 132 18 202-8s128-24 182 8" fill="none" stroke="#ffd23f" stroke-width="10" stroke-linecap="round" opacity=".8"/>
     {motif}
     <g transform="translate(230 478)"><rect x="-132" y="-27" width="264" height="54" rx="27" fill="#16130e"/><text y="8" text-anchor="middle" font-family="Inter,sans-serif" font-size="23" font-weight="900" letter-spacing="3" fill="#f7f1e3">{chip_label}</text></g>
+    </svg></div>"""
+
+
+def mini_graphic_html(kind, context="benefits", country=""):
+    """v25 small designed graphic for inner slides. Related subject
+    motif + tiny context badge; SVG only, no people/photos."""
+    motifs={
+      "ai-course": _g_chip(92,82,"AI"),
+      "course": _g_laptop(18,42,.45),
+      "lab": _g_flask(92,92,.42),
+      "internship": _g_flask(92,92,.42),
+      "medical": '<path d="M92 28v108M38 82h108" stroke="__ACCENT__" stroke-width="34" stroke-linecap="round"/>',
+      "space": '<circle cx="112" cy="104" r="38" fill="__ACCENT__"/><ellipse cx="112" cy="104" rx="68" ry="18" fill="none" stroke="#ffd23f" stroke-width="8" transform="rotate(-16 112 104)"/><path d="M58 18c34 22 42 58 28 96l-48-14c-4-34 4-62 20-82z" fill="#fffdf6" stroke="#16130e" stroke-width="6"/><circle cx="58" cy="62" r="15" fill="#eef3fb" stroke="__ACCENT__" stroke-width="6"/>',
+      "engineering": _g_chip(88,82,"</>"),
+      "business": '<path d="M38 132V88M78 132V62M118 132V42M152 132V24" stroke="__ACCENT__" stroke-width="24" stroke-linecap="round"/><path d="M28 92l42-30 38 16 48-46" fill="none" stroke="#ffd23f" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>',
+      "law": '<path d="M92 22v112M48 134h88M34 48h116" stroke="#16130e" stroke-width="8" stroke-linecap="round"/><path d="M42 48L18 92h48zM142 48l-24 44h48z" fill="none" stroke="__ACCENT__" stroke-width="7" stroke-linejoin="round"/><path d="M12 92a30 16 0 0 0 60 0M112 92a30 16 0 0 0 60 0" fill="__ACCENT__"/>',
+      "climate": '<circle cx="52" cy="46" r="28" fill="#ffd23f"/><path d="M92 140V76M92 76L54 48M92 76l42-22" stroke="#16130e" stroke-width="9" stroke-linecap="round"/><path d="M112 126c38-8 52-38 48-74-36 4-60 24-64 58 20-22 36-35 54-42-20 16-36 35-44 58z" fill="__ACCENT__"/>',
+      "scholarship": _g_cap(12,38,.47),
+      "opportunity": '<circle cx="92" cy="82" r="56" fill="none" stroke="__ACCENT__" stroke-width="9"/><path d="M36 82h112M92 26c24 24 24 88 0 112M92 26c-24 24-24 88 0 112" fill="none" stroke="__ACCENT__" stroke-width="7"/>',
+    }
+    motif=motifs.get(kind, motifs["opportunity"])
+    badges={
+      "benefits": '<path d="M0-16l4.7 9.6 10.6 1.5-7.7 7.5 1.8 10.5L0 8.2l-9.4 4.9 1.8-10.5-7.7-7.5 10.6-1.5z" fill="#16130e"/>',
+      "eligibility": '<path d="M-13 1l9 9 18-20" fill="none" stroke="#16130e" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>',
+      "dates": '<rect x="-15" y="-13" width="30" height="28" rx="5" fill="none" stroke="#16130e" stroke-width="6"/><path d="M-15-4h30M-7-19v10M7-19v10" stroke="#16130e" stroke-width="6" stroke-linecap="round"/>',
+      "cta": '<path d="M-14 0h24M2-10l10 10-10 10" fill="none" stroke="#16130e" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>',
+    }
+    badge=badges.get(context,badges["benefits"])
+    return f"""<div class="mini-graphic" data-mini-graphic="{esc(kind)}:{esc(context)}" aria-hidden="true">
+    <svg viewBox="0 0 184 164" role="img" aria-label="Small designed {esc(kind)} graphic">
+    <circle cx="92" cy="82" r="76" fill="__ACCENT__" opacity=".13"/>
+    <circle cx="92" cy="82" r="76" fill="none" stroke="__ACCENT__" stroke-width="3" stroke-dasharray="3 11" opacity=".55"/>
+    {motif}
+    <g transform="translate(150 132)"><circle r="27" fill="#ffd23f" stroke="#16130e" stroke-width="5"/>{badge}</g>
     </svg></div>"""
 
 CSS = """
@@ -243,6 +303,8 @@ h2 .serif{color:__ACCENT__}
 .designed-graphic{position:absolute;z-index:2;right:22px;bottom:192px;width:410px;height:463px;pointer-events:none}
 .graphic-left{left:22px;right:auto}
 .designed-graphic svg{width:100%;height:100%;display:block;overflow:visible}
+.mini-graphic{position:absolute;z-index:3;right:64px;top:204px;width:138px;height:123px;pointer-events:none}
+.mini-graphic svg{width:100%;height:100%;display:block;overflow:visible}
 
 /* v17 professional inner cards: tint, stripe, icon circle, watermark */
 .row{position:relative;overflow:hidden;background:#fff8ec;border-radius:34px;
@@ -660,7 +722,7 @@ def row_icon(text):
             'stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg>')
 
 
-def rows_slide(s, i, n, deadline, variant, graphic=None, side="right"):
+def rows_slide(s, i, n, deadline, variant, graphic=None, side="right", mini=""):
     plain = clean(s.get("plain", "")).lower()
     accent = clean(s.get("accent", "")).lower()
     body = ""
@@ -689,10 +751,10 @@ def rows_slide(s, i, n, deadline, variant, graphic=None, side="right"):
 <div class="rows ruled{" has-docs" if docs else ""}">{body}</div>{docs}{strip}
 {foot(foot_left_for(deadline), i, n)}"""
     cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
-    return f'<section class="{cls}">{inner}</section>' 
+    return f'<section class="{cls}">{mini}{inner}</section>' 
 
 
-def dates_slide(s, i, n, deadline, variant, graphic=None, side="right"):
+def dates_slide(s, i, n, deadline, variant, graphic=None, side="right", mini=""):
     body = ""
     for r in s.get("rows", [])[:4]:
         hot = "hot" if r.get("tag", ["", ""])[1].lower() == "deadline" else ""
@@ -711,7 +773,7 @@ def dates_slide(s, i, n, deadline, variant, graphic=None, side="right"):
 <div class="rows date-rows ruled">{body}</div>{save}
 {foot(foot_left_for(deadline), i, n)}"""
     cls = f"slide v{variant}" + (" inner-cream" if variant == 1 else "")
-    return f'<section class="{cls}">{inner}</section>' 
+    return f'<section class="{cls}">{mini}{inner}</section>' 
 
 
 def cta_slide(s, i, n, graphic, variant, side="right"):
@@ -723,7 +785,7 @@ def cta_slide(s, i, n, graphic, variant, side="right"):
 <div class="eyebrow">{esc(clean(s.get("cta_eyebrow", "get the link")))}</div>
 <div class="big">{esc(clean(s.get("cta_heading", "comment")))}</div>
 <div class="kw" style="font-size:{kw_size}px">&ldquo;{esc(kw)}&rdquo;</div>
-<p>We will send you the full guide link.</p>
+<p>We will send you the link.</p>
 <div class="path">insurab.com{esc(path)}</div>
 {foot("insurab.com", i, n)}"""
     return (f'<section class="slide hero cta side-{side} v{variant}">'
@@ -753,7 +815,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     f["_graphic_side"] = side
     f["_variant"] = variant
     cover_graphic = designed_graphic_html(kind, side, country)
-    cta_graphic = designed_graphic_html(kind, cta_side, country, cta=True, label="FULL GUIDE")
+    cta_graphic = designed_graphic_html(kind, cta_side, country, cta=True, label="GET THE LINK")
     print(f"carousel v24 designed-graphic={kind} decor={decor} variant={variant} accent={accent} highlight={hl} graphic_side={side} cta_side={cta_side} people_photos=none")
     slides = content["slides"]
     n = len(slides)
@@ -764,11 +826,14 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
             sections.append(cover_slide(f, content, i, n, cover_graphic,
                                         country, variant, side, decor))
         elif s["type"] == "dates":
-            sections.append(dates_slide(s, i, n, deadline, variant))
+            sections.append(dates_slide(s, i, n, deadline, variant,
+                                        mini=mini_graphic_html(kind, "dates", country)))
         elif s["type"] == "cta":
             sections.append(cta_slide(s, i, n, cta_graphic, variant, cta_side))
         else:
-            sections.append(rows_slide(s, i, n, deadline, variant))
+            ctx = "eligibility" if i == 3 else "benefits"
+            sections.append(rows_slide(s, i, n, deadline, variant,
+                                       mini=mini_graphic_html(kind, ctx, country)))
     css = (CSS.replace("__FONTS__", file_url(os.path.join(ASSETS, "fonts")))
               .replace("__CREAM__", CREAM).replace("__INK__", INK)
               .replace("__HL__", hl).replace("__ACCENT__", accent))
@@ -795,7 +860,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
             ['.warning','.foot'],['.bigstrip','.foot'],
             ['.blob','.sub'],['.blob','.foot'],['.blob','h1'],
             ['.cert','.sub'],['.cert','.foot'],
-            ['.sticker-cover','.sub'],['.sticker-cover','.foot'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker-cover'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw']];
+            ['.sticker-cover','.sub'],['.sticker-cover','.foot'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker-cover'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs']];
           const bad = [];
           document.querySelectorAll('.slide').forEach((sl, i) => {
             for (const [a, b] of pairs) {
