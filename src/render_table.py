@@ -65,11 +65,12 @@ CSS = """
 *{margin:0;padding:0;box-sizing:border-box;font-family:Poppins,sans-serif}
 body{background:#ddd}
 .slide{width:1080px;height:1350px;position:relative;overflow:hidden;
-  background:var(--slide-bg);color:#1a1a2e;padding:56px 64px 64px}
+  background:var(--slide-bg);color:#1a1a2e;padding:72px 64px;
+  display:flex;flex-direction:column;justify-content:center}
 .frame{position:absolute;inset:40px;border:10px solid var(--accent);
   border-radius:8px;pointer-events:none;z-index:6}
 .hero{display:grid;grid-template-columns:252px minmax(0,1fr) 204px;gap:22px;
-  align-items:center;margin-top:12px}
+  align-items:center}
 .logo-icon{width:120px;height:120px;display:block;justify-self:center;
   border-radius:38px;background:none}
 .tag{display:flex;align-items:center;gap:16px}
@@ -235,6 +236,14 @@ def render_table_poster(f, content, outdir, country="", url=""):
               bad.push('icon-not-centred-in-hero-space');
             if (ir.right > sr.right - 90)
               bad.push('icon-too-close-to-frame');
+          }
+          if (hero && foot) {
+            const topGap = hero.getBoundingClientRect().top - (sr.top + 50);
+            const bottomGap = (sr.bottom - 50) - foot.getBoundingClientRect().bottom;
+            if (Math.abs(topGap - bottomGap) > 12)
+              bad.push('vertical-space-unequal:' + Math.round(topGap) + '/' + Math.round(bottomGap));
+            if (topGap < 24 || bottomGap < 24)
+              bad.push('vertical-space-cramped:' + Math.round(topGap) + '/' + Math.round(bottomGap));
           }
           const tbl = slide.querySelector('.table');
           if (tbl && foot && tbl.getBoundingClientRect().bottom >

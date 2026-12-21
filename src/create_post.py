@@ -1836,6 +1836,8 @@ def qa_checklist_table(content, f=None):
         and 'class="logo-icon"' in src and "stat-badge" not in src
         and ".logo-icon{width:120px;height:120px" in src.replace(" ", "")
         and "justify-self:center" in src.replace(" ", "")
+        and "justify-content:center" in src.replace(" ", "")
+        and "vertical-space-unequal" in src
         and "justify-self:end" not in src.replace(" ", "")
         and src.find('class="tag"') < src.find('class="org-card"')
         < src.find('class="logo-icon"')
