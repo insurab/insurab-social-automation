@@ -1469,10 +1469,10 @@ def qa_checklist(content, f=None):
     add("v24 CTA text clear of designed graphic (no overlap)",
         ".designed-graphic{position:absolute" in css_src.replace(" ", "")
         and ".designed-graphic{position:absolute" in c2_all_src.replace(" ", "")
-        and "margin-left:455px" in css_src.replace(" ", "")
-        and "margin-left:455px" in c2_all_src.replace(" ", "")
-        and "max-width:540px" in css_src.replace(" ", "")
-        and "max-width:540px" in c2_all_src.replace(" ", ""))
+        and ".cta.side-left.cta-card{margin-left:456px}" in css_src.replace(" ", "")
+        and ".cta.side-left.cta-card{margin-left:456px}" in c2_all_src.replace(" ", "")
+        and "['.designed-graphic','.cta-card']" in css_src
+        and "['.designed-graphic','.cta-card']" in c2_all_src)
     add("v24 full highlight + smaller blob + sentence capitalization",
         ".mark{background:__HL__;border-radius:18px" in css_src.replace(" ", "")
         and "h1.mark{background:__HL__;border-radius:18px" in c2_all_src.replace(" ", "")
@@ -1601,6 +1601,43 @@ def qa_checklist(content, f=None):
         and 'class="handle">@insurab.global' in css_src
         and ".logo{height:68px" in css_src.replace(" ", ""),
         _colour_detail)
+    # v28 CTA fill: giant heading + serif accent, big keyword pill,
+    # larger graphic, link card + background shape, both styles.
+    def _cta_big_size(src):
+        m = re.search(r"^\.cta \.big\{[^}]*font-size:(\d+)px", src, re.M) or \
+            re.search(r"^\.big\{[^}]*font-size:(\d+)px", src, re.M)
+        return int(m.group(1)) if m else 0
+    add("v28 CTA fills slide (giant heading/serif, big keyword/graphic/card/shape, both styles)",
+        _cta_big_size(css_src) >= 148 and _cta_big_size(c2_all_src) >= 148
+        and '<span class="serif">below.</span>' in css_src
+        and '<span class="serif">below.</span>' in c2_all_src
+        and ".cta.big.serif{" in css_src.replace(" ", "")
+        and ".cta.big.serif{" in c2_all_src.replace(" ", "")
+        and "font-family:SerifIt" in css_src and "font-family:SerifIt" in c2_all_src
+        and "kw_size=70iflen(kw)>9else82iflen(kw)>6else92" in css_src.replace(" ", "")
+        and "kw_size=70iflen(kw)>9else82iflen(kw)>6else92" in c2_all_src.replace(" ", "")
+        and ".cta.kw{" in css_src.replace(" ", "")
+        and "padding:28px76px" in css_src.replace(" ", "")
+        and "padding:28px76px" in c2_all_src.replace(" ", "")
+        and ".cta.designed-graphic{width:470px;height:531px" in css_src.replace(" ", "")
+        and ".cta.designed-graphic{width:470px;height:531px" in c2_all_src.replace(" ", "")
+        and 'class="cta-card"' in css_src and 'class="cta-card"' in c2_all_src
+        and 'class="cta-shape"' in css_src and 'class="cta-shape"' in c2_all_src
+        and 'class="cta-ring"' in css_src and 'class="cta-ring"' in c2_all_src
+        and ".cta-shape{" in css_src.replace(" ", "")
+        and ".cta-shape{" in c2_all_src.replace(" ", "")
+        and ".ctap{" in css_src.replace(" ", "")
+        and "font-size:48px" in css_src.replace(" ", "")
+        and "font-size:48px" in c2_all_src.replace(" ", "")
+        and ".cta.path{" in css_src.replace(" ", "")
+        and "font-size:35px" in css_src.replace(" ", "")
+        and "font-size:35px" in c2_all_src.replace(" ", "")
+        and "save this post" in css_src and "save this post" in c2_all_src
+        and "['.designed-graphic','.big']" in css_src
+        and "['.designed-graphic','.big']" in c2_all_src
+        and "['.cta-card','.foot']" in css_src
+        and "['.cta-card','.foot']" in c2_all_src,
+        f"big={_cta_big_size(css_src)}/{_cta_big_size(c2_all_src)}")
     add("v12 decor rotation (blob/cert/sticker, no skyline/arch)",
         "def decor_for" in css_src and ".blob{" in css_src
         and ".cert{" in css_src and "skyline_svg" not in css_src

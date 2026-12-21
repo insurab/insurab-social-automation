@@ -88,12 +88,30 @@ h2{max-width:720px;font-size:92px;line-height:1;font-weight:900;letter-spacing:-
 .cert .c-prog{font-size:30px;font-weight:800}
 .cert .c-note{font-size:26px;color:#5a5344;margin-top:8px}
 .cert .seal{position:absolute;right:26px;bottom:22px;width:86px;height:86px;border-radius:50%;background:#c9a227;color:#fff;font-size:16px;font-weight:900;display:flex;align-items:center;justify-content:center}
-.big{max-width:580px;font-size:112px;line-height:.98;font-weight:900;letter-spacing:-3px;text-transform:lowercase;margin-top:34px;z-index:3}
-.cta .kw{display:inline-block;align-self:flex-start;margin-top:38px;background:#f7f1e3;border:3px solid __ACCENT__;color:__ACCENT__;border-radius:999px;padding:18px 46px;font-weight:900;z-index:3;box-shadow:0 16px 36px rgba(22,19,14,.14)}
-.cta p{font-size:39px;line-height:1.34;font-weight:600;color:#2a251c;margin-top:34px;max-width:540px;z-index:3;position:relative}
-.cta .path{font-size:30px;font-weight:800;margin-top:20px;z-index:3;overflow-wrap:break-word;max-width:540px;position:relative}
-.cta.side-left .big,.cta.side-left .kw,.cta.side-left p,.cta.side-left .path{margin-left:455px}
-.cta.side-right .big,.cta.side-right .kw,.cta.side-right p,.cta.side-right .path{max-width:540px}
+/* v28 CTA fills the slide (same standard as /carousel) */
+.slide.cta .eyebrow{font-size:24px;padding:14px 30px;margin-top:28px}
+.big{max-width:952px;font-size:150px;line-height:.95;font-weight:900;letter-spacing:-5px;text-transform:lowercase;margin-top:24px;z-index:3;white-space:nowrap}
+.cta .big .serif{font-family:SerifIt,serif;font-style:italic;font-weight:700;font-size:.66em;letter-spacing:-2px;color:__ACCENT__}
+.cta .scribble{margin-top:12px}
+.cta .kw{display:inline-block;align-self:flex-start;margin-top:30px;background:#f7f1e3;border:4px solid __ACCENT__;color:__ACCENT__;border-radius:999px;padding:28px 76px;font-weight:900;letter-spacing:-1px;transform:rotate(-2deg);z-index:3;box-shadow:0 22px 48px rgba(22,19,14,.18)}
+.cta .designed-graphic{width:470px;height:531px;bottom:150px;right:16px}
+.cta .graphic-left{left:16px;right:auto}
+.cta-shape{position:absolute;z-index:1;width:780px;height:780px;border-radius:50%;background:__ACCENT__;opacity:.13;bottom:-190px;right:-250px;pointer-events:none}
+.cta.side-left .cta-shape{right:auto;left:-250px}
+.cta-ring{position:absolute;z-index:1;width:620px;height:620px;border-radius:50%;border:5px dashed __ACCENT__;opacity:.35;bottom:-110px;right:-170px;pointer-events:none}
+.cta.side-left .cta-ring{right:auto;left:-170px}
+.cta-card{position:relative;z-index:3;margin-top:48px;width:496px;background:rgba(255,253,246,.88);border:2px solid rgba(22,19,14,.08);border-left:14px solid __ACCENT__;border-radius:36px;box-shadow:0 20px 44px rgba(22,19,14,.12);padding:42px 44px}
+.cta.side-left .cta-card{margin-left:456px}
+.cta.side-right .cta-card{align-self:flex-start}
+.cta p{font-size:48px;line-height:1.32;font-weight:700;color:#2a251c;max-width:420px;z-index:3;position:relative}
+.cta .path{font-size:35px;font-weight:850;line-height:1.35;margin-top:24px;z-index:3;overflow-wrap:break-word;max-width:420px;position:relative;color:__ACCENT__}
+.cta .cta-save{margin-top:30px;padding-top:24px;border-top:3px solid rgba(22,19,14,.16);font-size:29px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase}
+.compact.cta .big{font-size:138px}
+.compact.cta .kw{padding:26px 60px}
+.compact.cta .designed-graphic{width:460px;height:520px}
+.compact.cta .cta-card{padding:32px 38px}
+.compact.cta p{font-size:42px}
+.compact.cta .path{font-size:31px}
 .foot{flex-shrink:0;margin-top:auto;padding-top:26px;border-top:3px solid rgba(22,19,14,.85);display:flex;justify-content:space-between;align-items:center;font-size:24px;font-weight:850;letter-spacing:1.6px;text-transform:uppercase;z-index:5}
 .foot .dots{display:flex;gap:10px;align-items:center}
 .foot .dots i{width:13px;height:13px;border-radius:50%;background:rgba(22,19,14,.28);display:block}
@@ -232,16 +250,17 @@ def dates_slide(s, i, n, deadline, mini=""):
 def cta_slide(s, i, n, graphic, side, decor, hook, country=""):
     kw = clean(s.get("keyword", "INSURAB")).upper()
     path = clean(s.get("path", ""))
-    kw_size = 58 if len(kw) > 9 else 68 if len(kw) > 6 else 82
+    kw_size = 70 if len(kw) > 9 else 82 if len(kw) > 6 else 92
     inner = f"""{head(i, n, 0, "")}
 <div class="eyebrow">{esc(clean(s.get("cta_eyebrow", "get the link")))}</div>
-<div class="big">{esc(clean(s.get("cta_heading", "comment")))}</div>{scribble_svg()}
+<div class="big">{esc(clean(s.get("cta_heading", "comment")))} <span class="serif">below.</span></div>{scribble_svg()}
 <div class="kw" style="font-size:{kw_size}px">&ldquo;{esc(kw)}&rdquo;</div>
-<p>We will send you the link.</p>
+<div class="cta-card"><p>We will send you the link.</p>
 <div class="path">insurab.com{esc(path)}</div>
-{_decor_html(2 if clean(hook.get('date','')).upper() in ('SELF-PACED','NO DEADLINE') else (0 if decor != 0 else 2), hook, side, country)}
+<div class="cta-save">save this post &#8599;</div></div>
 {foot("insurab.com", i, n)}"""
     return (f'<section class="slide hero cta alt side-{side}">'
+            f'<div class="cta-shape"></div><div class="cta-ring"></div>'
             f'{confetti_html(kw)}{graphic}{inner}</section>')
 
 
@@ -249,7 +268,7 @@ OVERLAP_JS = """() => {
   const pairs = [['.rows','.docs'],['.docs','.foot'],['.rows','.foot'],
     ['.head','h1'],['.head','h2'],['.head','.eyebrow'],['h2','.rows'],
     ['.saveprompt','.foot'],['.warning','.foot'],['.decor-row','.foot'],
-    ['.decor-row','.sub'],['.decor-row','h1'],['.kw','.foot'],['.path','.foot'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker'],['.designed-graphic','.flag-wrap'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs']];
+    ['.decor-row','.sub'],['.decor-row','h1'],['.kw','.foot'],['.path','.foot'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker'],['.designed-graphic','.flag-wrap'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.designed-graphic','.big'],['.designed-graphic','.cta-card'],['.cta-card','.foot'],['.kw','.cta-card'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs']];
   const bad = [];
   document.querySelectorAll('.slide').forEach((sl, i) => {
     for (const [a, b] of pairs) {

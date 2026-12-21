@@ -395,11 +395,32 @@ h2 .serif{color:__ACCENT__}
 .date-row .when{font-weight:800;font-size:45px;line-height:1.14;letter-spacing:-.5px;min-width:0}
 .date-row .dlabel{font-size:24px;font-weight:800;letter-spacing:2.5px;text-transform:uppercase;opacity:.72;margin-bottom:8px}
 .date-row.hot .when{color:__ACCENT__}
-.cta .big{max-width:580px;margin-top:56px;font-size:128px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8}
-.cta .kw{display:inline-block;align-self:flex-start;max-width:100%;margin-top:48px;font-size:104px;font-weight:850;padding:30px 68px;border-radius:999px;transform:rotate(-2deg);z-index:8;background:#f7f1e3;color:__ACCENT__;box-shadow:0 18px 40px rgba(22,19,14,.18)}
-.cta p{position:relative;z-index:8;margin-top:52px;font-size:40px;font-weight:650;line-height:1.4;max-width:540px}
+/* v28 CTA fills the slide: giant heading + serif accent, big
+   keyword pill, larger graphic, link card beside it, bg shape */
+.slide.cta .eyebrow{font-size:24px;padding:14px 30px;margin-top:28px}
+.cta .big{max-width:952px;margin-top:30px;font-size:150px;line-height:.95;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8;white-space:nowrap}
+.cta .big .serif{font-family:SerifIt,serif;font-style:italic;font-weight:700;font-size:.66em;letter-spacing:-2px;color:__ACCENT__}
+.cta .scribble{margin-top:12px}
+.cta .kw{display:inline-block;align-self:flex-start;max-width:100%;margin-top:30px;font-weight:900;letter-spacing:-1px;padding:28px 76px;border:4px solid __ACCENT__;border-radius:999px;transform:rotate(-2deg);z-index:8;background:#f7f1e3;color:__ACCENT__;box-shadow:0 22px 48px rgba(22,19,14,.20)}
+.cta .designed-graphic{width:470px;height:531px;bottom:150px;right:16px}
+.cta .graphic-left{left:16px;right:auto}
+.cta-shape{position:absolute;z-index:1;width:780px;height:780px;border-radius:50%;background:__ACCENT__;opacity:.13;bottom:-190px;right:-250px;pointer-events:none}
+.cta.side-left .cta-shape{right:auto;left:-250px}
+.cta-ring{position:absolute;z-index:1;width:620px;height:620px;border-radius:50%;border:5px dashed __ACCENT__;opacity:.35;bottom:-110px;right:-170px;pointer-events:none}
+.cta.side-left .cta-ring{right:auto;left:-170px}
+.cta-card{position:relative;z-index:8;margin-top:48px;width:496px;background:rgba(255,253,246,.88);border:2px solid rgba(22,19,14,.08);border-left:14px solid __ACCENT__;border-radius:36px;box-shadow:0 20px 44px rgba(22,19,14,.12);padding:42px 44px}
+.cta.side-left .cta-card{margin-left:456px}
+.cta.side-right .cta-card{align-self:flex-start}
+.cta p{position:relative;z-index:8;font-size:48px;font-weight:700;line-height:1.32;max-width:420px}
 .cta .foot{margin-top:auto}
-.cta .path{max-width:540px;overflow-wrap:break-word;margin-top:26px;z-index:8;font-size:29px;font-weight:800;letter-spacing:.5px}
+.cta .path{max-width:420px;overflow-wrap:break-word;margin-top:24px;z-index:8;font-size:35px;font-weight:850;line-height:1.35;letter-spacing:.2px;color:__ACCENT__}
+.cta .cta-save{margin-top:30px;padding-top:24px;border-top:3px solid rgba(22,19,14,.16);font-size:29px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase}
+.slide.compact.cta .big{font-size:138px}
+.slide.compact.cta .kw{padding:26px 60px}
+.slide.compact.cta .designed-graphic{width:460px;height:520px}
+.slide.compact.cta .cta-card{padding:32px 38px}
+.slide.compact.cta p{font-size:42px}
+.slide.compact.cta .path{font-size:31px}
 .designed-graphic{position:absolute;z-index:2;right:22px;bottom:192px;width:410px;height:463px;pointer-events:none}
 .graphic-left{left:22px;right:auto}
 .designed-graphic svg{width:100%;height:100%;display:block;overflow:visible}
@@ -429,8 +450,6 @@ h2 .serif{color:__ACCENT__}
 /* v16: cream dominant, huge heading top, subject bottom corner.
    Decor/badge sits in the opposite bottom corner from the photo. */
 .hero.side-left .blob,.hero.side-left .cert,.hero.side-left .sticker-cover,.hero.side-left .bignum{align-self:flex-end}
-.cta.side-left .big,.cta.side-left .kw,.cta.side-left p,.cta.side-left .path{margin-left:455px}
-.cta.side-right .big,.cta.side-right .kw,.cta.side-right p,.cta.side-right .path{max-width:540px}
 .hero .foot .count{background:rgba(247,241,227,.9);color:#16130e;padding:10px 22px;border-radius:999px}
 /* ---- v0: cream editorial, ruled rows ---- */
 .v0{background:#f7f1e3;background:var(--slide-bg,#f7f1e3);color:__INK__}
@@ -979,15 +998,17 @@ def cta_slide(s, i, n, graphic, variant, side="right"):
     kw = clean(s.get("keyword", "INSURAB")).upper()
     path = clean(s.get("path", ""))
     img = graphic or ""
-    kw_size = 58 if len(kw) > 9 else 68 if len(kw) > 6 else 82
+    kw_size = 70 if len(kw) > 9 else 82 if len(kw) > 6 else 92
     inner = f"""{head(i, n, variant, "")}
 <div class="eyebrow">{esc(clean(s.get("cta_eyebrow", "get the link")))}</div>
-<div class="big">{esc(clean(s.get("cta_heading", "comment")))}</div>
+<div class="big">{esc(clean(s.get("cta_heading", "comment")))} <span class="serif">below.</span></div>{scribble_svg()}
 <div class="kw" style="font-size:{kw_size}px">&ldquo;{esc(kw)}&rdquo;</div>
-<p>We will send you the link.</p>
+<div class="cta-card"><p>We will send you the link.</p>
 <div class="path">insurab.com{esc(path)}</div>
+<div class="cta-save">save this post &#8599;</div></div>
 {foot("insurab.com", i, n)}"""
     return (f'<section class="slide hero cta side-{side} v{variant}">'
+            f'<div class="cta-shape"></div><div class="cta-ring"></div>'
             f'{confetti_html(kw)}{img}{_wrap(variant, inner)}</section>')
 
 
@@ -1061,7 +1082,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
             ['.warning','.foot'],['.bigstrip','.foot'],
             ['.blob','.sub'],['.blob','.foot'],['.blob','h1'],
             ['.cert','.sub'],['.cert','.foot'],
-            ['.sticker-cover','.sub'],['.sticker-cover','.foot'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker-cover'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs']];
+            ['.sticker-cover','.sub'],['.sticker-cover','.foot'],['.designed-graphic','.sub'],['.designed-graphic','h1'],['.designed-graphic','.foot'],['.designed-graphic','.blob'],['.designed-graphic','.cert'],['.designed-graphic','.sticker-cover'],['.designed-graphic','p'],['.designed-graphic','.path'],['.designed-graphic','.kw'],['.designed-graphic','.big'],['.designed-graphic','.cta-card'],['.cta-card','.foot'],['.kw','.cta-card'],['.mini-graphic','h2'],['.mini-graphic','.rows'],['.mini-graphic','.head'],['.mini-graphic','.foot'],['.mini-graphic','.docs']];
           const bad = [];
           document.querySelectorAll('.slide').forEach((sl, i) => {
             for (const [a, b] of pairs) {
