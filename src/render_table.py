@@ -157,6 +157,13 @@ def render_table_poster(f, content, outdir, country="", url=""):
     title_html = "".join(
         f'<span class="title-line">{esc(line)}</span>'
         for line in table["title_lines"])
+    # Title auto-fit: start smaller for long lines; JS below shrinks
+    # further by measured width so no title can overflow the frame.
+    _longest = max((len(x) for x in table["title_lines"]), default=0)
+    title_size = (60 if _longest <= 26 else 56 if _longest <= 28 else
+                  52 if _longest <= 30 else 48 if _longest <= 33 else
+                  44 if _longest <= 36 else 40)
+    f["_title_font_size"] = title_size
     path_len = len("insurab.com" + content["path"])
     path_size = 29 if path_len <= 36 else 25 if path_len <= 44 else 22
     # Neutral label tint / row line; deadline peach + red stay fixed.
@@ -178,7 +185,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
     <img class="logo-icon" src="{file_url(os.path.join(ASSETS, 'insurab-icon.png'))}" alt="Insurab">
   </div>
   <div class="redline">{flag} {esc(table['redline'])}</div>
-  <h1>{title_html}</h1>
+  <h1 class="title-autofit" style="font-size:{title_size}px">{title_html}</h1>
   <div class="table">{rows_html}</div>
   <div class="footer">
     <div class="red-bar"></div>
@@ -203,6 +210,30 @@ def render_table_poster(f, content, outdir, country="", url=""):
                                 device_scale_factor=1)
         page.goto(file_url(html_path))
         page.wait_for_timeout(700)
+        # title-autofit: shrink by measured width until every title
+        # line fits inside its box (floor 36px, still professional).
+        fitted = page.evaluate("""() => {
+          const h1 = document.querySelector('h1.title-autofit');
+          if (!h1) return null;
+          let size = parseFloat(getComputedStyle(h1).fontSize);
+          const over = () => [...h1.querySelectorAll('.title-line')]
+            .some(el => el.scrollWidth > el.clientWidth + 2);
+          while (over() && size > 36) {
+            size -= 2; h1.style.fontSize = size + 'px';
+          }
+          const org = document.querySelector('.org-name');
+          if (org) {
+            let os = parseFloat(getComputedStyle(org).fontSize);
+            while (org.scrollWidth > org.clientWidth + 2 && os > 20) {
+              os -= 1; org.style.fontSize = os + 'px';
+            }
+          }
+          return size;
+        }""")
+        if fitted:
+            f["_title_font_size"] = fitted
+            print(f"table title-autofit font-size={fitted}px "
+                  f"lines={len(table['title_lines'])}")
         # Visual QA: nothing wraps, clips or leaves the frame.
         bad = page.evaluate("""() => {
           const bad = [];

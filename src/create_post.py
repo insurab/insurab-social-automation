@@ -849,9 +849,9 @@ def deadline_display(f):
 def _money_fact(f):
     blob = " ".join([f.get("TitleTail", ""), f.get("What it covers", ""),
                      f.get("Intro", "")] + f.get("Benefits", [])[:2])
-    m = re.search(r"([€$£¥]\s?[\d,]+(?:\.\d+)?)\s*(?:/|per |a )?(month|week|day|year)\b", blob, re.I)
+    m = re.search(r"((?:(?-i:S|A|HK|US|NZ|C))?[€$£¥]\s?[\d,]+(?:\.\d+)?)\s*(?:/|per |a )?(month|week|day|year)\b", blob, re.I)
     if not m:
-        m = re.search(r"([€$£¥]\s?[\d,]+(?:\.\d+)?)\s*(monthly|weekly)", blob, re.I)
+        m = re.search(r"((?:(?-i:S|A|HK|US|NZ|C))?[€$£¥]\s?[\d,]+(?:\.\d+)?)\s*(monthly|weekly)", blob, re.I)
         if m:
             return re.sub(r"\s+", "", m.group(1)) + (" a month" if m.group(2).lower()=="monthly" else " a week")
     if not m:
@@ -1449,12 +1449,57 @@ def _org_short(f):
             return ", ".join(names[:3]) + " and more"
         return ", ".join(names)
     if "," in host:  # "Graduate School of Science, University of Tokyo (Japan)"
+        # "Nanyang Technological University (NTU), Singapore" -> "NTU Singapore"
+        # (tail alone would wrongly read just "Singapore")
+        m = re.search(r"\(([A-Z][A-Za-z0-9&.-]{1,9})\)\s*,\s*(.+)$", host)
+        if m and len(m.group(1) + " " + m.group(2).strip()) <= 40:
+            return m.group(1) + " " + m.group(2).strip()
         tail = host.rsplit(",", 1)[1].strip()
         tail = re.sub(r"\s*\(.*?\)\s*$", "", tail).strip()
         if 3 <= len(tail) <= 40:
             return tail
     return _short_value(host, 40) or _short_value(
         re.sub(r"\b20\d{2}\b.*$", "", f["Title"]), 40)
+
+def _table_title_lines(title):
+    """Balanced 2-3 title lines for /table, never mid-word truncated.
+    Two lines only when the longest line is short enough for the big
+    60px title; long titles (e.g. Nanyang President's Graduate
+    Scholarship 2027 in Singapore) wrap to three balanced lines so
+    nothing overflows the frame. Renderer auto-fit is the backstop."""
+    words = re.sub(r"\s+", " ", str(title or "")).strip().split()
+    if len(words) <= 2:
+        return [" ".join(words)] if words else ["Insurab opportunity"]
+    def best_split(n):
+        best, best_score = None, None
+        # all ways to cut words into n non-empty lines
+        def cuts(start, left, acc):
+            if left == 1:
+                yield acc + [(start, len(words))]
+                return
+            for end in range(start + 1, len(words) - left + 2):
+                yield from cuts(end, left - 1, acc + [(start, end)])
+        for spans in cuts(0, n, []):
+            lines = [" ".join(words[a:b]) for a, b in spans]
+            if any(len(x) > 38 for x in lines):
+                continue
+            score = max(len(x) for x in lines) * 10 \
+                + (max(len(x) for x in lines) - min(len(x) for x in lines))
+            for x in lines[:-1]:  # avoid dangling preposition/article
+                if re.search(r"\b(with|for|in|of|to|and|the|a|an)$", x, re.I):
+                    score += 25
+            if min(len(x) for x in lines) < 8:  # orphan short line
+                score += 25
+            if best_score is None or score < best_score:
+                best, best_score = lines, score
+        return best
+    two = best_split(2)
+    if two and max(len(x) for x in two) <= 26:
+        return two
+    three = best_split(3)
+    if three and max(len(x) for x in three) <= 30:
+        return three
+    return two or three or [" ".join(words)]
 
 def build_table_content(f):
     """Single table poster content: 5-7 short verified rows,
@@ -1541,17 +1586,9 @@ def build_table_content(f):
     else:
         deadline = "Check the dates"
     rows.append(["Deadline", deadline])
-    # Title: two balanced lines, never wrapped in the renderer.
-    title = re.sub(r"\s+", " ", f["Title"]).strip()
-    words = title.split()
-    best, best_diff = None, 10 ** 9
-    for i in range(1, len(words)):
-        a, b = " ".join(words[:i]), " ".join(words[i:])
-        if len(a) <= 34 and len(b) <= 34 and not re.search(
-                r"\b(with|for|in|of|to|and|the|a|an)$", a, re.I) \
-                and abs(len(a) - len(b)) < best_diff:
-            best, best_diff = [a, b], abs(len(a) - len(b))
-    title_lines = best or [title[:34], title[34:68].strip() or kind.title()]
+    # Title: balanced 2-3 lines (long titles wrap to 3), renderer
+    # auto-fits font size; never truncated mid-word.
+    title_lines = _table_title_lines(f["Title"])
     if is_course_list(f):
         tag = ["Free Online", "Courses"]
         _t, _c = course_counts(f)
@@ -1654,6 +1691,9 @@ def validate_content(content):
                  ("footer", t.get("footer", "")),
                  ("path", "insurab.com" + content.get("path", ""))]
         texts += [("title", x) for x in t.get("title_lines", [])]
+        _tl = t.get("title_lines", [])
+        if not 1 <= len(_tl) <= 3 or any(len(x) > 38 for x in _tl):
+            issues.append(f"table title lines overflow risk: {_tl!r}")
         for label, value in rows:
             texts += [("row label", label), ("row value", value)]
             if len(value) > 46:
@@ -1870,6 +1910,14 @@ def qa_checklist_table(content, f=None):
     add("table: professional navy/teal/green/burgundy only, no purple/pastel",
         _colour_ok and "table_palette_for(" in src
         and "TABLE_PALETTES" in src, _detail)
+    add("table: long title auto-fit/wrap, 2-3 balanced lines, no overflow",
+        1 <= len(t.get("title_lines", [])) <= 3
+        and all(len(x) <= 38 for x in t.get("title_lines", []))
+        and "title-autofit" in src and "def _table_title_lines" in open(
+            os.path.abspath(__file__)).read()
+        and (not f or not [x for x in f.get("_visual_qa", [])
+                           if "title" in x]),
+        " / ".join(t.get("title_lines", [])))
     add("table: visual QA no overflow/clip/overlap",
         "_visual_qa" in src and (not f or not f.get("_visual_qa")),
         str((f or {}).get("_visual_qa")))
