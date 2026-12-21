@@ -535,7 +535,9 @@ def make_rows(items, limit=4, tags=None, skip_labels=(), funding=False, require_
             elif amounts and not HAS_NUMBER.search(desc):
                 desc = f"{amounts[0]} a month." if "month" in item.lower() else f"{amounts[0]}."
         seen.add(label.lower())
-        row = {"n": f"{len(rows)+1:02d}", "b": esc(label), "s": esc(desc)}
+        # One date format in row text too ("from January 2026").
+        row = {"n": f"{len(rows)+1:02d}", "b": esc(label),
+               "s": esc(fmt_date(desc))}
         if tags:
             t = tags(label.lower(), rest.lower(), len(rows))
             if t:
@@ -960,6 +962,12 @@ def hook_candidates(f, country, level_word):
         r"full tuition waiver|waives all tuition|tuition fees? (?:are )?waived|"
         r"100% tuition|tuition covered|covers tuition", blob)) and not conditional
     tuition_maybe = "tuition waiver" in blob or ("partial" in blob and "tuition" in blob)
+    # Explicit tuition cover even when nomination/conditional process
+    # applies (UNESCO waives tuition; NTU covers annual tuition fee).
+    tuition_covered = bool(re.search(
+        r"waives (?:all )?tuition|tuition waiver|tuition fees? (?:are )?waived|"
+        r"covers (?:the )?(?:annual |full )?tuition|tuition (?:fee )?covered|"
+        r"100% tuition|full tuition", blob))
     fully = "fully funded" in blob
     no_ielts = bool(re.search(r"no ielts (?:required|needed)|without ielts|ielts not required|no english test required", blob))
     no_fee = bool(re.search(r"no application fee|application fee (?:is )?waived|free to apply", blob))
@@ -975,11 +983,12 @@ def hook_candidates(f, country, level_word):
                            else money if re.search(r"a (month|week|day|year)$", money) else money + " allowance")
     if housing:
         payoff_bits.append("free housing")
-    if tuition_waived:
-        payoff_bits.append("tuition waived")
-    if any("health insurance" in b.lower() and not b.lower().startswith("not covered")
+    if tuition_covered:
+        payoff_bits.append("tuition covered")
+    if any(re.search(r"(?:health|medical) insurance", b.lower())
+           and not b.lower().startswith("not covered")
            for b in f.get("Benefits", [])):
-        payoff_bits.append("health insurance")
+        payoff_bits.append("medical insurance")
     payoff = " + ".join(payoff_bits[:3])
     out = []
     if is_list_article(f):
@@ -1016,11 +1025,80 @@ def hook_candidates(f, country, level_word):
                     f"{kind} in {place} closes {when}." if place else f"this {kind} closes {when}.",
                     (payoff + f". deadline {dl_short}.") if payoff else f"deadline {dl_short}. check the rules now.",
                     money_short or f"{days}", "allowance" if money else "days left"))
+    # v31 hook variety: professional alternatives so covers do not
+    # all read "<money> a month for a <kind> in <place>".
+    if place and (money or tuition_covered or fully):
+        verb = "intern" if kind == "internship" else "study"
+        out.append(("country-pays",
+                    f"{place} will [[pay]] you to {verb} there.",
+                    (payoff + f". apply by {dl_short}." if payoff and dl_short
+                     else payoff + "." if payoff
+                     else f"apply by {dl_short}." if dl_short
+                     else "check exactly what is covered."),
+                    money_short or kind,
+                    "a month" if money and "month" in money else "in " + place))
+    stack_bits = []
+    if tuition_covered:
+        stack_bits.append("tuition")
+    if housing or re.search(r"accommodation (?:is )?(?:provided|included)|free dorm", blob):
+        stack_bits.append("housing")
+    if money:
+        stack_bits.append("stipend" if "stipend" in blob else "allowance")
+    if re.search(r"(?:health|medical) insurance", blob) and "not covered: health" not in blob:
+        stack_bits.append("insurance")
+    if re.search(r"return (?:airfare|flight)|international travel|airfare (?:is )?covered|flights? covered", blob):
+        stack_bits.append("travel")
+    if len(stack_bits) >= 2:
+        out.append(("benefit-stack",
+                    " + ".join(stack_bits[:3]) + f". [[one]] {kind}.",
+                    (f"in {place}. apply by {dl_short}." if place and dl_short
+                     else f"in {place}." if place
+                     else f"apply by {dl_short}." if dl_short
+                     else "check who qualifies."),
+                    money_short or str(len(stack_bits)),
+                    "a month" if money and "month" in money else "benefits"))
+    level_blob = (f.get("Level", "") + " " + f["Title"]).lower()
+    identities = []
+    if re.search(r"master", level_blob):
+        identities.append("master's")
+    if re.search(r"phd|doctoral", level_blob):
+        identities.append("phd")
+    if re.search(r"bachelor|undergraduate", level_blob) and kind != "internship":
+        identities.append("bachelor's")
+    if identities and place:
+        who = " and ".join(identities[:2])
+        out.append(("identity",
+                    f"{who} students: {place} {kind} for [[you]].",
+                    payoff + "." if payoff else "check eligibility and dates.",
+                    money_short or who.split()[0],
+                    "a month" if money and "month" in money else "students"))
+    num = re.search(r"\b(\d{2,})\s+(?:invited\s+)?(?:developing\s+)?countries\b", blob)
+    if num:
+        out.append(("number-countries",
+                    f"[[{num.group(1)}]] countries can join this {kind}.",
+                    (f"in {place}. " if place else "")
+                    + (payoff + "." if payoff else "check if your country is listed."),
+                    num.group(1), "countries"))
+    if days is not None and 8 <= days <= 60 and place:
+        out.append(("countdown",
+                    f"[[{days} days]] left for this {kind}.",
+                    (f"in {place}. " + payoff + "." if payoff
+                     else f"in {place}. deadline {dl_short}."),
+                    str(days), "days left"))
+    if tuition_covered and place:
+        out.append(("stop-paying",
+                    f"stop paying tuition. study in [[{place}]].",
+                    ((money + f". apply by {dl_short}.") if money and dl_short
+                     else money + "." if money
+                     else f"apply by {dl_short}." if dl_short
+                     else "check who qualifies."),
+                    money_short or "tuition",
+                    "a month" if money and "month" in money else "covered"))
     if money and place:
         per = re.search(r"( a (?:month|week|day|year))$", money)
         per = per.group(1) if per else ""
         out.append(("money-place",
-                    f"[[{money_short}]]{per} for {'an' if kind[0] in 'aeiou' else 'a'} {kind} in {place}.",
+                    f"[[{money_short}]]{per}. {kind} in {place}.",
                     (f"apply by {dl_short}. check exactly what is covered."
                      if dl_short else "check exactly what is covered."),
                     f"{days} days" if days is not None and 15 <= days <= 60 else kind,
@@ -1076,26 +1154,40 @@ def pick_hook(f, country, level_word, url=""):
     cands = hook_candidates(f, country, level_word)
     if not cands:
         return None
-    if cands[0][0] in ("urgency", "course-list", "list-deadlines"):
-        formula, text, sub, b_top, b_bottom = cands[0]
+    by_formula = {}
+    for cand in cands:
+        by_formula.setdefault(cand[0], cand)
+    # Course/list number hooks and true urgency (<=7 days) lead.
+    # 8-14 days joins the rotation as "countdown" instead of forcing
+    # the same "closes in X days" cover every time.
+    days = days_left(f)
+    forced = None
+    if cands[0][0] in ("course-list", "list-deadlines"):
+        forced = cands[0]
+    elif "urgency" in by_formula and days is not None and days <= 7:
+        forced = by_formula["urgency"]
+    if forced:
+        formula, text, sub, b_top, b_bottom = forced
         return {"formula": formula, "text": text, "sub": sub,
                 "badge_top": b_top, "badge_bottom": b_bottom,
                 "candidates": [c[0] for c in cands]}
-    # v13 payoff first: a real money hook always beats "applications open"
-    for want in ("money-zero", "money-place"):
-        hit = next((c for c in cands if c[0] == want), None)
-        if hit:
-            formula, text, sub, b_top, b_bottom = hit
-            return {"formula": formula, "text": text, "sub": sub,
-                    "badge_top": b_top, "badge_bottom": b_bottom,
-                    "candidates": [c[0] for c in cands]}
-    top = cands[:4]  # rotate only among the strongest eligible formulas
-    weights = [4, 3, 2, 1][:len(top)]
-    roll = int(hashlib.sha256(((url or f["Title"]) + "|hook-v8").encode())
-               .hexdigest(), 16) % sum(weights)
-    idx = next(i for i, w in enumerate(weights)
-               if (roll := roll - w) < 0)
-    formula, text, sub, b_top, b_bottom = top[idx]
+    # v31 rotation: verified formulas rotate by article, money is
+    # only one option in the pool (never the automatic winner).
+    pool_names = ["country-pays", "benefit-stack", "identity",
+                  "number-countries", "countdown", "stop-paying",
+                  "tuition-waived", "fully-funded", "no-ielts",
+                  "no-fee", "conditional-waiver"]
+    money_hook = by_formula.get("money-zero") or by_formula.get("money-place")
+    pool = [by_formula[n] for n in pool_names if n in by_formula]
+    if money_hook:
+        pool.append(money_hook)
+    if len(pool) < 3 and "open" in by_formula:
+        pool.append(by_formula["open"])
+    if not pool:
+        pool = cands
+    roll = int(hashlib.sha256(((url or f["Title"]) + "|hook-v31").encode())
+               .hexdigest(), 16) % len(pool)
+    formula, text, sub, b_top, b_bottom = pool[roll]
     return {"formula": formula, "text": text, "sub": sub,
             "badge_top": b_top, "badge_bottom": b_bottom,
             "candidates": [c[0] for c in cands]}
@@ -1138,7 +1230,9 @@ def big_number_for(f, hook=None):
 
 def _direct_row(label, desc, tag=None):
     label = clean_slide_line(label, 52)
-    desc = clean_slide_line(desc, 110)
+    # One date format in row text too ("from January 2026" in a
+    # benefits row failed the date-format QA and blocked preview).
+    desc = clean_slide_line(fmt_date(desc), 110)
     if not label or not desc:
         return None
     row = {"n": "01", "b": esc(label), "s": esc(desc)}
@@ -2640,10 +2734,18 @@ def qa_checklist(content, f=None):
     add("v13 no empty description cards",
         all(html.unescape(r.get("s", "")).strip()
             for s in slides if s["type"] == "rows" for r in s.get("rows", [])))
-    add("v13 hook payoff first (money/urgency, not applications open)",
-        (slides[0].get("hook") or {}).get("formula") != "open"
-        or not _money_fact(f) if f else True,
-        str((slides[0].get("hook") or {}).get("formula")))
+    _hook_obj = slides[0].get("hook") or {}
+    add("v31 hook variety rotation (not same money formula every post)",
+        _hook_obj.get("formula") in (
+            "urgency", "course-list", "list-deadlines", "country-pays",
+            "benefit-stack", "identity", "number-countries", "countdown",
+            "stop-paying", "tuition-waived", "fully-funded", "no-ielts",
+            "no-fee", "conditional-waiver", "money-zero", "money-place",
+            "open", "place-type")
+        and (is_course_list(f) or is_list_article(f)
+             or len(_hook_obj.get("candidates", [])) >= 4)
+        if f else True,
+        f"{_hook_obj.get('formula')} from {_hook_obj.get('candidates')}")
     add("v13 certificate decor only courses/certificates",
         "def decor_for" in css_src and "certificate|course" in css_src
         and (not f or (f.get("_decor") != 1
