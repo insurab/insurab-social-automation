@@ -209,6 +209,8 @@ def graphic_kind_for(f, country=""):
     blob=" ".join(str(f.get(k,"")) for k in ("Title","Host","Field","Level","Intro","What it covers")).lower()
     if _is_course_article(f):
         return "ai-course" if re.search(r"artificial intelligence|\bai\b|machine learning|data science",blob) else "course"
+    if len(f.get("ListItems") or [])>=3:
+        return "scholarship"  # deadline list, not one item's subject
     rules=[
         (r"medical|medicine|health|nursing|hospital|clinical|pharma","medical"),
         (r"space|nasa|astronom|aerospace|satellite","space"),
@@ -863,7 +865,11 @@ def blob_html(hook):
     date = clean(hook.get("date", ""))
     m = re.match(r"(\d{1,2} \w{3})\s*(\d{4})?", date)
     big_obj = hook.get("big") or {}
-    if m:
+    if clean(hook.get("date_label", "")).lower() == "deadlines":
+        small, big = "deadlines", date.lower()
+        sub = _clamp_words(f"{big_obj.get('value','')} "
+                           f"{big_obj.get('label','')}".strip(), 30)
+    elif m:
         small, big = "applications close", m.group(1).lower()
         typ = clean(hook.get("pill", "")).split("·")[-1].strip().lower()
         sub = _clamp_words((typ + " " + (m.group(2) or "")).strip(), 30)
@@ -1103,12 +1109,14 @@ def stat_band_html(s, note=""):
     if s.get("kind")=="eligibility":
         docs=s.get("documents") or []
         if docs: value, label = str(len(docs)), "documents to prepare"
-        else: value, label = str(len(s.get("rows",[]))), "checks before you join"
+        else:
+            verb="join" if "join" in clean(s.get("accent","")).lower() else "apply"
+            value, label = str(len(s.get("rows",[]))), f"checks before you {verb}"
     elif s.get("kind")=="dates":
         rows=s.get("rows",[])
         dl=next((r for r in rows if "deadline" in clean(r.get("b","")).lower()), rows[0] if rows else {})
         m=re.search(r"\d{1,2} [A-Z][a-z]{2} 20\d{2}", clean(dl.get("s","")))
-        if m: value, label = m.group(0), clean(dl.get("b","deadline")).lower()
+        if m: value, label = m.group(0), clean(s.get("stat_label") or dl.get("b","deadline")).lower()
         elif rows: value, label = "anytime", "self-paced, no deadline"
     if not value: return ""
     cls="stat-long" if len(value)>9 else ""
