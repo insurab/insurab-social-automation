@@ -82,9 +82,9 @@ body{background:#ddd}
 .tag-text{font-weight:700;font-size:23px;line-height:1.25;color:var(--accent);white-space:nowrap}
 .org-card{background:#fff;border:3px solid var(--line);border-radius:34px;
   min-height:195px;display:flex;flex-direction:column;align-items:center;
-  justify-content:center;gap:2px;padding:14px 24px 18px;text-align:center;overflow:hidden}
-.org-card .mini-graphic{width:140px;height:125px;position:relative;margin:0 auto;flex:0 0 auto}
-.org-card .mini-graphic svg{width:100%;height:100%;display:block;overflow:visible}
+  justify-content:center;gap:8px;padding:14px 24px 18px;text-align:center;overflow:hidden}
+.org-card .mini-graphic{width:118px;height:104px;position:relative;margin:0 auto;flex:0 0 auto;overflow:hidden}
+.org-card .mini-graphic svg{width:100%;height:100%;display:block;overflow:hidden}
 .org-name{font-weight:700;font-size:27px;line-height:1.2;color:var(--accent);
   width:100%;max-width:100%;white-space:nowrap;text-align:center}
 .org-sub{font-size:19px;font-weight:600;letter-spacing:2.5px;
@@ -307,6 +307,11 @@ def render_table_poster(f, content, outdir, country="", url=""):
           if (tag && org && tag.getBoundingClientRect().right > org.getBoundingClientRect().left - 12)
             bad.push('tag-overlaps-org-card');
           if (org) {
+            const gfx = org.querySelector('.mini-graphic');
+            const onm = org.querySelector('.org-name');
+            if (gfx && onm && gfx.getBoundingClientRect().bottom >
+                onm.getBoundingClientRect().top - 4)
+              bad.push('org-graphic-overlaps-name');
             const orc = org.getBoundingClientRect();
             org.querySelectorAll('.mini-graphic,.org-name,.org-sub').forEach(el => {
               const r = el.getBoundingClientRect();

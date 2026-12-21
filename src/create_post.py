@@ -1536,8 +1536,18 @@ def build_table_content(f):
             ", ".join(_lvl.split(", ")[:2]) + " and more")
         add("Open To", f.get("Who can apply", ""))
         add("Funding", "Varies by award")
-        add("Benefits", "Honest coverage labels")
-        add("Status", re.split(r"\s*\(", f.get("Status", ""))[0])
+        _first = (f.get("ListItems") or [{}])[0]
+        if _first.get("name") and _first.get("deadline"):
+            _fd = re.search(r"(\d{1,2})\s+(\w+)\s+(\d{4})",
+                            _first["deadline"])
+            _short = _first["name"].split(",")[0].replace(
+                " Scholarship", "")
+            if _fd:
+                add("Benefits", f"{_short} closes {_fd.group(1)} "
+                    f"{_fd.group(2)[:3]} {_fd.group(3)}")
+        add("Status", "Applications open"
+            if f.get("Status", "").lower().startswith("open")
+            else re.split(r"\s*\(", f.get("Status", ""))[0])
     else:
         add("Level", re.sub(r"\s+students?\b.*$", "",
                             f.get("Level", ""), flags=re.I)
@@ -1567,6 +1577,8 @@ def build_table_content(f):
             add("Funding", f.get("What it covers", ""))
         if re.search(r"free (housing|accommodation)|housing: free", blob):
             add("Benefits", "Free housing included")
+        elif re.search(r"covers? the (annual )?tuition|tuition fee (is )?covered|full tuition", blob):
+            add("Benefits", "Tuition fee covered")
         elif f.get("What it covers") and money:
             add("Benefits", f.get("What it covers", ""))
     if len(rows) < 5:
@@ -1605,7 +1617,7 @@ def build_table_content(f):
                    else kind.title())
         if "fully funded" in blob:
             redline = "Fully Funded \u2022 " + redline
-        footer = (f"APPLY NOW & {kind.upper()} IN {country.upper()}!"
+        footer = (f"APPLY NOW FOR {country.upper()}!"
                   if country and kind in ("internship", "fellowship")
                   else "APPLY NOW!")
     hook = pick_hook(f, country, "studies", URL)
@@ -2490,7 +2502,7 @@ def caption(f, keyword):
         link = "https://insurab.com" + path if path else "https://insurab.com"
         return (f"\U0001F393 {title}\n{sentence} \U0001F30D\n"
                 f"\U0001F517 {action}: {link}\n"
-                f"Comment {keyword.upper()} to get the link\n"
+                f"Comment {keyword.upper()}. {CTA_TEXT} 📩\n"
                 f"Insurab is not affiliated with "
                 f"{'the programmes listed' if is_list_article(f) else _org_short(f)}. "
                 f"Details are subject to official terms.\n"
