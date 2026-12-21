@@ -66,56 +66,54 @@ CSS = """
 *{margin:0;padding:0;box-sizing:border-box;font-family:Poppins,sans-serif}
 body{background:#ddd}
 .slide{width:1080px;height:1350px;position:relative;overflow:hidden;
-  background:var(--slide-bg);color:#1a1a2e;padding:84px 88px;
-  display:flex;flex-direction:column;justify-content:center}
-.frame{position:absolute;inset:40px;border:10px solid var(--accent);
+  background:var(--slide-bg);color:#1a1a2e;padding:62px 72px;
+  display:flex;flex-direction:column;justify-content:flex-start}
+.frame{position:absolute;inset:30px;border:10px solid var(--accent);
   border-radius:8px;pointer-events:none;z-index:6}
-.hero{display:grid;grid-template-columns:252px minmax(0,1fr) 156px;gap:20px;
+.hero{display:grid;grid-template-columns:260px minmax(0,1fr) 156px;gap:22px;
   align-items:center}
 .logo-icon{width:120px;height:120px;display:block;justify-self:center;
   border-radius:38px;background:none}
 .tag{display:flex;align-items:center;gap:12px;min-width:0;overflow:hidden}
-.tag-tile{width:64px;height:64px;flex:0 0 64px;background:#fff;
+.tag-tile{width:72px;height:72px;flex:0 0 72px;background:#fff;
   border-radius:18px;display:flex;align-items:center;justify-content:center;
   box-shadow:0 8px 24px rgba(22,19,14,.10)}
-.tag-tile svg{width:44px;height:44px}
-.tag-text{font-weight:700;font-size:23px;line-height:1.25;color:var(--accent);white-space:nowrap}
+.tag-tile svg{width:50px;height:50px}
+.tag-text{font-weight:700;font-size:25px;line-height:1.25;color:var(--accent);white-space:nowrap}
 .org-card{background:#fff;border:3px solid var(--line);border-radius:34px;
-  min-height:195px;display:flex;flex-direction:column;align-items:center;
+  min-height:224px;display:flex;flex-direction:column;align-items:center;
   justify-content:center;gap:8px;padding:14px 24px 18px;text-align:center;overflow:hidden}
-.org-card .mini-graphic{width:118px;height:104px;position:relative;margin:0 auto;flex:0 0 auto;overflow:hidden}
+.org-card .mini-graphic{width:134px;height:118px;position:relative;margin:0 auto;flex:0 0 auto;overflow:hidden}
 .org-card .mini-graphic svg{width:100%;height:100%;display:block;overflow:hidden}
-.org-name{font-weight:700;font-size:27px;line-height:1.2;color:var(--accent);
+.org-name{font-weight:700;font-size:30px;line-height:1.2;color:var(--accent);
   width:100%;max-width:100%;white-space:nowrap;text-align:center}
-.org-sub{font-size:19px;font-weight:600;letter-spacing:2.5px;
+.org-sub{font-size:20px;font-weight:600;letter-spacing:2.5px;
   text-transform:uppercase;color:#6b7280;white-space:nowrap;text-align:center;width:100%}
-.redline{text-align:center;color:#b01820;font-weight:700;font-size:33px;
-  margin-top:22px;white-space:nowrap;overflow:hidden}
-h1{text-align:center;color:var(--accent);font-weight:700;font-size:60px;
-  line-height:1.15;margin-top:12px}
+.redline{text-align:center;color:#b01820;font-weight:700;font-size:36px;
+  margin-top:20px;white-space:nowrap;overflow:hidden}
+h1{text-align:center;color:var(--accent);font-weight:700;font-size:68px;
+  line-height:1.12;margin-top:10px}
 h1 .title-line{display:block;white-space:nowrap}
-.table{margin-top:26px;border:4px solid var(--accent);border-radius:22px;
+.table{margin-top:24px;flex:1;display:flex;flex-direction:column;border:4px solid var(--accent);border-radius:22px;
   overflow:hidden;background:#fff}
-.trow{display:grid;grid-template-columns:244px 1fr;min-height:68px}
+.trow{display:grid;grid-template-columns:262px 1fr;min-height:78px;flex:1}
 .trow + .trow{border-top:2px solid var(--line)}
 .tlabel{background:var(--tint);color:var(--accent);font-weight:700;
-  font-size:27px;display:flex;align-items:center;padding:12px 28px;
+  font-size:30px;display:flex;align-items:center;padding:14px 30px;
   white-space:nowrap;overflow:hidden}
-.tvalue{background:#fff;color:#1a1a2e;font-weight:500;font-size:28px;
-  display:flex;align-items:center;padding:12px 28px;white-space:nowrap;
+.tvalue{background:#fff;color:#1a1a2e;font-weight:500;font-size:31px;
+  display:flex;align-items:center;padding:14px 30px;white-space:nowrap;
   overflow:hidden}
 .trow.deadline .tlabel{background:#fde0c4;color:#8a3b0f}
 .trow.deadline .tvalue{background:#fef3e8;font-weight:700}
-.footer{margin-top:22px;text-align:center}
+.footer{margin-top:22px;flex:0 0 auto;text-align:center}
 .red-bar{width:120px;height:7px;border-radius:4px;background:#b01820;
   margin:0 auto 18px}
-.footer-action{color:var(--accent);font-weight:700;font-size:37px;
+.footer-action{color:var(--accent);font-weight:700;font-size:41px;
   white-space:nowrap;overflow:hidden}
 .footer-link{display:flex;align-items:center;justify-content:center;gap:20px;
   margin-top:12px}
-.path{font-weight:700;font-size:32px;color:#3c1e1e;white-space:nowrap}
-.kw-pill{background:var(--accent);color:#fff;font-weight:700;font-size:25px;
-  border-radius:999px;padding:10px 26px;white-space:nowrap}
+.path{font-weight:700;font-size:37px;color:#3c1e1e;white-space:nowrap}
 .flag-badge{display:inline-flex;vertical-align:middle}
 .flag-badge svg{width:44px;height:30px;border-radius:6px}
 """
@@ -161,9 +159,9 @@ def render_table_poster(f, content, outdir, country="", url=""):
     # Title auto-fit: start smaller for long lines; JS below shrinks
     # further by measured width so no title can overflow the frame.
     _longest = max((len(x) for x in table["title_lines"]), default=0)
-    title_size = (60 if _longest <= 26 else 56 if _longest <= 28 else
-                  52 if _longest <= 30 else 48 if _longest <= 33 else
-                  44 if _longest <= 36 else 40)
+    title_size = (68 if _longest <= 26 else 64 if _longest <= 28 else
+                  60 if _longest <= 30 else 54 if _longest <= 33 else
+                  48 if _longest <= 36 else 44)
     f["_title_font_size"] = title_size
     # Footer shows website URL only (Khalid 2026-12-21); the exact
     # article link stays in the caption, never on the poster.
@@ -194,7 +192,6 @@ def render_table_poster(f, content, outdir, country="", url=""):
     <div class="footer-action">{esc(table['footer'])}</div>
     <div class="footer-link">
       <span class="path">{footer_url}</span>
-      <span class="kw-pill">comment {esc(content['keyword'])}</span>
     </div>
   </div>
 </section>"""
@@ -246,7 +243,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
             if (el.scrollWidth > el.clientWidth + 4)
               bad.push('text-overflow:' + el.className);
             const r = el.getBoundingClientRect();
-            if (r.left < sr.left + 44 || r.right > sr.right - 44)
+            if (r.left < sr.left + 34 || r.right > sr.right - 34)
               bad.push('outside-frame:' + el.className);
           });
           slide.querySelectorAll('.trow').forEach(rw => {
@@ -254,7 +251,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
               bad.push('row-content-overflow');
           });
           const foot = slide.querySelector('.footer');
-          if (foot && foot.getBoundingClientRect().bottom > sr.bottom - 52)
+          if (foot && foot.getBoundingClientRect().bottom > sr.bottom - 46)
             bad.push('footer-clip');
           const icon = slide.querySelector('.logo-icon');
           const org = slide.querySelector('.org-card');
@@ -267,15 +264,17 @@ def render_table_poster(f, content, outdir, country="", url=""):
             const iconCentre = (ir.left + ir.right) / 2;
             if (Math.abs(iconCentre - colCentre) > 4)
               bad.push('icon-not-centred-in-hero-space');
-            if (ir.right > sr.right - 90)
+            if (ir.right > sr.right - 52)
               bad.push('icon-too-close-to-frame');
           }
           if (hero && foot) {
-            const topGap = hero.getBoundingClientRect().top - (sr.top + 50);
-            const bottomGap = (sr.bottom - 50) - foot.getBoundingClientRect().bottom;
+            const topGap = hero.getBoundingClientRect().top - (sr.top + 40);
+            const bottomGap = (sr.bottom - 40) - foot.getBoundingClientRect().bottom;
             if (Math.abs(topGap - bottomGap) > 12)
               bad.push('vertical-space-unequal:' + Math.round(topGap) + '/' + Math.round(bottomGap));
-            if (topGap < 24 || bottomGap < 24)
+            if (topGap < 14 || bottomGap < 14 || topGap > 36 || bottomGap > 36)
+              bad.push('poster-not-full-fill:' + Math.round(topGap) + '/' + Math.round(bottomGap));
+            if (topGap < 14 || bottomGap < 14)
               bad.push('vertical-space-cramped:' + Math.round(topGap) + '/' + Math.round(bottomGap));
           }
           const tbl = slide.querySelector('.table');
@@ -285,12 +284,12 @@ def render_table_poster(f, content, outdir, country="", url=""):
           // Equal side margins inside frame (content not cramped
           // against frame line) + breathing room between sections.
           if (tbl && hero) {
-            const frameInnerL = sr.left + 50, frameInnerR = sr.right - 50;
+            const frameInnerL = sr.left + 40, frameInnerR = sr.right - 40;
             const leftGap = tbl.getBoundingClientRect().left - frameInnerL;
             const rightGap = frameInnerR - tbl.getBoundingClientRect().right;
             if (Math.abs(leftGap - rightGap) > 4)
               bad.push('side-margin-unequal:' + Math.round(leftGap) + '/' + Math.round(rightGap));
-            if (leftGap < 28 || rightGap < 28)
+            if (leftGap < 20 || rightGap < 20 || leftGap > 44 || rightGap > 44)
               bad.push('side-margin-cramped:' + Math.round(leftGap) + '/' + Math.round(rightGap));
           }
           const red = slide.querySelector('.redline');
@@ -303,6 +302,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
           const pathEl = slide.querySelector('.path');
           if (!pathEl || pathEl.textContent.trim() !== 'https://insurab.com')
             bad.push('footer-not-website-url-only');
+          if (slide.querySelector('.kw-pill')) bad.push('comment-pill-on-poster');
           const tag = slide.querySelector('.tag');
           if (tag && org && tag.getBoundingClientRect().right > org.getBoundingClientRect().left - 12)
             bad.push('tag-overlaps-org-card');

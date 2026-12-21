@@ -1858,14 +1858,15 @@ def qa_checklist_table(content, f=None):
         src = ""
     # Footer = website URL only (Khalid 2026-12-21); exact article
     # link must stay in caption (checked below), not on poster.
-    add("table: footer website URL only, no full article link on poster",
+    add("table: footer website URL only, no comment pill/full article link on poster",
         "FOOTER URL: https://insurab.com" in dump
         and ("insurab.com" + content.get("path", "")) not in dump
         and bool(content.get("path")) and content["path"] != "/"
         and ">https://insurab.com</span>" not in src  # via footer_url var
         and 'footer_url = "https://insurab.com"' in src
         and "insurab.com{esc(content['path'])}" not in src
-        and "footer-not-website-url-only" in src
+        and "footer-not-website-url-only" in src and 'class="kw-pill"' not in src and ".kw-pill{" not in src
+        and "comment-pill-on-poster" in src and "poster-not-full-fill" in src
         and "side-margin-cramped" in src and "spacing-cramped" in src
         and "org-card-clipped" in src and "org-card-not-centred" in src
         and "tag-overlaps-org-card" in src,
@@ -1904,7 +1905,7 @@ def qa_checklist_table(content, f=None):
         and 'class="logo-icon"' in src and "stat-badge" not in src
         and ".logo-icon{width:120px;height:120px" in src.replace(" ", "")
         and "justify-self:center" in src.replace(" ", "")
-        and "justify-content:center" in src.replace(" ", "")
+        and "justify-content:flex-start" in src.replace(" ", "") and "flex:1;display:flex" in src.replace(" ", "")
         and "vertical-space-unequal" in src
         and "justify-self:end" not in src.replace(" ", "")
         and src.find('class="tag"') < src.find('class="org-card"')
