@@ -1828,31 +1828,38 @@ def qa_checklist_table(content, f=None):
         and (not f or (f.get("_photo") is None and f.get("_photo_cta") is None
                        and (bool(f.get("_graphic")) or not f.get("_rendered")))),
         str((f or {}).get("_graphic")))
-    add("table: handle LEFT, transparent logo RIGHT, red decoration only",
-        'class="handle">@insurab.global' in src
+    add("table: NO handle, transparent logo RIGHT, red decoration only",
+        "@insurab.global" not in src and 'class="handle"' not in src
         and "insurab-logo.png" in src and ".logo{height:68px" in src.replace(" ", "")
         and "background:none" in src.replace(" ", "")
         and ".redline{" in src.replace(" ", "") and "#b01820" in src
         and ".trow.deadline.tlabel{background:#fde0c4" in src.replace(" ", ""))
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        from render_visual import PALETTES, contrast_ratio, palette_for
-        _pal = (f or {}).get("_palette_data") or palette_for(
-            (f or {}).get("ArticleUrl", ""), (f or {}).get("Title", ""), "table")
+        from render_visual import contrast_ratio
+        from render_table import TABLE_PALETTES, table_palette_for
+        _pal = (f or {}).get("_palette_data") or table_palette_for(
+            (f or {}).get("ArticleUrl", ""), (f or {}).get("Title", ""))
+        _allowed = {"#16324f", "#0e4a55", "#14532d", "#6e2434",
+                    "#1c3f94", "#0b3d3a"}
         _samples = {
-            palette_for("https://insurab.com/free-ai-courses-with-certificates/",
-                        "Free AI Courses", "table")["name"],
-            palette_for("https://insurab.com/utrip-summer-internship/",
-                        "UTRIP Summer Internship", "table")["name"]}
-        _colour_ok = (len(PALETTES) >= 10 and len(_samples) == 2
-                      and contrast_ratio(_pal["accent"], _pal["bgs"][1]) >= 4.5
+            table_palette_for("https://insurab.com/free-ai-courses-with-certificates/",
+                              "Free AI Courses")["name"],
+            table_palette_for("https://insurab.com/utrip-summer-internship/",
+                              "UTRIP Summer Internship")["name"]}
+        _colour_ok = (len(TABLE_PALETTES) >= 4
+                      and all(x["accent"] in _allowed and x["bg"] == "#ffffff"
+                              for x in TABLE_PALETTES)
+                      and _pal["accent"] in _allowed
+                      and contrast_ratio(_pal["accent"], _pal["bg"]) >= 4.5
                       and contrast_ratio("#ffffff", _pal["accent"]) >= 4.5
-                      and contrast_ratio("#16130e", _pal["tints"][1]) >= 7)
-        _detail = _pal["name"]
+                      and contrast_ratio("#16130e", _pal["tint"]) >= 7)
+        _detail = _pal["name"] + " " + _pal["accent"]
     except Exception as _exc:
         _colour_ok, _detail = False, str(_exc)
-    add("table: new palette per opportunity, readable contrast",
-        _colour_ok and "palette_for(" in src and '"table")' in src, _detail)
+    add("table: professional navy/teal/green/burgundy only, no purple/pastel",
+        _colour_ok and "table_palette_for(" in src
+        and "TABLE_PALETTES" in src, _detail)
     add("table: visual QA no overflow/clip/overlap",
         "_visual_qa" in src and (not f or not f.get("_visual_qa")),
         str((f or {}).get("_visual_qa")))

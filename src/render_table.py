@@ -7,16 +7,41 @@ organisation card, red tag line, two-line title, 5-7 row table
 with peach Deadline row last, footer action + Insurab link),
 with the current automation rules on top: designed graphics only
 (no people/stock/building photos, no fake organisation logo),
-new curated palette per opportunity, @insurab.global LEFT,
+professional palette per opportunity (navy/teal/deep green/
+burgundy only, no purple/lavender/pastel), NO handle,
 transparent Insurab logo RIGHT, specific keyword, exact path.
 Facts come only from create_post.build_table_content().
 """
+import hashlib
 import html as html_mod
 import os
 import re
 
 from render_visual import (ASSETS, file_url, flag_html, graphic_kind_for,
-                           mini_graphic_html, palette_for, row_icon)
+                           mini_graphic_html, row_icon)
+
+# /table ONLY professional palettes (Khalid 2026-12-21): navy, teal,
+# deep green, burgundy. No purple/lavender, no light pastel frame/bg.
+# Carousel palettes in render_visual are untouched.
+TABLE_PALETTES = [
+    {"name": "table-navy", "accent": "#16324f", "highlight": "#c9a227",
+     "bg": "#ffffff", "tint": "#e8edf1", "line": "#c3ced8"},
+    {"name": "table-teal", "accent": "#0e4a55", "highlight": "#c9a227",
+     "bg": "#ffffff", "tint": "#e6eeee", "line": "#b9cdd0"},
+    {"name": "table-deep-green", "accent": "#14532d", "highlight": "#c9a227",
+     "bg": "#ffffff", "tint": "#e9efe9", "line": "#bfcec0"},
+    {"name": "table-burgundy", "accent": "#6e2434", "highlight": "#c9a227",
+     "bg": "#ffffff", "tint": "#f0e9ea", "line": "#d3bfc3"},
+    {"name": "table-royal-navy", "accent": "#1c3f94", "highlight": "#c9a227",
+     "bg": "#ffffff", "tint": "#e8edf5", "line": "#c0cbdf"},
+    {"name": "table-dark-teal", "accent": "#0b3d3a", "highlight": "#c9a227",
+     "bg": "#ffffff", "tint": "#e6eded", "line": "#b5c6c4"},
+]
+
+def table_palette_for(url="", title=""):
+    key = ((url or title or "insurab").strip().lower() + "|table-palette-v32")
+    seed = int(hashlib.sha256(key.encode()).hexdigest(), 16)
+    return TABLE_PALETTES[seed % len(TABLE_PALETTES)]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RED = "#b01820"          # decoration only: cap tile, tag line, bar
@@ -41,9 +66,7 @@ body{background:#ddd}
   background:var(--slide-bg);color:#1a1a2e;padding:56px 64px 64px}
 .frame{position:absolute;inset:40px;border:10px solid var(--accent);
   border-radius:8px;pointer-events:none;z-index:6}
-.head{display:flex;justify-content:space-between;align-items:flex-start}
-.handle{font-family:Inter,sans-serif;font-weight:800;font-size:28px;
-  text-transform:lowercase;padding-top:16px}
+.head{display:flex;justify-content:flex-end;align-items:flex-start}
 .logo{height:68px;display:block;background:none}
 .hero{display:grid;grid-template-columns:252px minmax(0,1fr) 204px;gap:22px;
   align-items:center;margin-top:4px}
@@ -112,8 +135,8 @@ def _cap_tile():
 def render_table_poster(f, content, outdir, country="", url=""):
     os.makedirs(outdir, exist_ok=True)
     table = content["table"]
-    palette = palette_for(url or f.get("ArticleUrl", ""),
-                          f.get("Title", ""), "table")
+    palette = table_palette_for(url or f.get("ArticleUrl", ""),
+                                f.get("Title", ""))
     accent = palette["accent"]
     f["_palette"] = palette["name"]
     f["_palette_data"] = palette
@@ -123,7 +146,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
     kind = graphic_kind_for(f, country)
     f["_graphic"] = kind
     f["_graphic_side"] = "centre"
-    print(f"table v31 palette={palette['name']} accent={accent} "
+    print(f"table v32 palette={palette['name']} accent={accent} "
           f"graphic={kind} rows={len(table['rows'])} people_photos=none")
 
     graphic = mini_graphic_html(kind, "benefits", country)
@@ -143,16 +166,14 @@ def render_table_poster(f, content, outdir, country="", url=""):
         36 if len(str(stat.get("value", ""))) <= 8 else 30
     path_len = len("insurab.com" + content["path"])
     path_size = 29 if path_len <= 36 else 25 if path_len <= 44 else 22
-    # tint/line derived from palette light tints (prompt: label tint,
-    # row line); deadline peach and red decoration stay fixed.
-    tint = palette["tints"][1]
-    line = palette["tints"][0]
+    # Neutral label tint / row line; deadline peach + red stay fixed.
+    tint = palette["tint"]
+    line = palette["line"]
     section = f"""
 <section class="slide table-poster" style="--accent:{accent};
-  --slide-bg:{palette['bgs'][1]};--tint:{tint};--line:{line}">
+  --slide-bg:{palette['bg']};--tint:{tint};--line:{line}">
   <div class="frame"></div>
   <div class="head">
-    <div class="handle">@insurab.global</div>
     <img class="logo" src="{file_url(os.path.join(ASSETS, 'insurab-logo.png'))}" alt="Insurab">
   </div>
   <div class="hero">
