@@ -9,7 +9,9 @@ with the current automation rules on top: designed graphics only
 (no people/stock/building photos, no fake organisation logo),
 professional palette per opportunity (navy/teal/deep green/
 burgundy only, no purple/lavender/pastel), NO handle,
-transparent Insurab logo RIGHT, specific keyword, exact path.
+Insurab ICON only top-right in the hero row like Khalid's
+Stanford reference (no full logo text, no stat badge), specific
+keyword, exact path.
 Facts come only from create_post.build_table_content().
 """
 import hashlib
@@ -66,10 +68,10 @@ body{background:#ddd}
   background:var(--slide-bg);color:#1a1a2e;padding:56px 64px 64px}
 .frame{position:absolute;inset:40px;border:10px solid var(--accent);
   border-radius:8px;pointer-events:none;z-index:6}
-.head{display:flex;justify-content:flex-end;align-items:flex-start}
-.logo{height:68px;display:block;background:none}
 .hero{display:grid;grid-template-columns:252px minmax(0,1fr) 204px;gap:22px;
-  align-items:center;margin-top:4px}
+  align-items:center;margin-top:12px}
+.logo-icon{width:180px;height:180px;display:block;justify-self:end;
+  border-radius:38px;background:none}
 .tag{display:flex;align-items:center;gap:16px}
 .tag-tile{width:76px;height:76px;flex:0 0 76px;background:#fff;
   border-radius:18px;display:flex;align-items:center;justify-content:center;
@@ -85,13 +87,6 @@ body{background:#ddd}
   max-width:100%;overflow:hidden}
 .org-sub{font-size:19px;font-weight:600;letter-spacing:2.5px;
   text-transform:uppercase;color:#6b7280}
-.stat-badge{background:var(--accent);color:#fff;border-radius:999px;
-  width:196px;height:196px;display:flex;flex-direction:column;align-items:center;
-  justify-content:center;text-align:center;padding:20px;justify-self:end;
-  box-shadow:0 14px 34px rgba(22,19,14,.16)}
-.stat-badge .stat-value{font-weight:700;font-size:44px;line-height:1.05}
-.stat-badge .stat-label{font-size:19px;font-weight:600;line-height:1.25;
-  text-transform:uppercase;letter-spacing:1px;margin-top:6px}
 .redline{text-align:center;color:#b01820;font-weight:700;font-size:33px;
   margin-top:18px;white-space:nowrap;overflow:hidden}
 h1{text-align:center;color:var(--accent);font-weight:700;font-size:60px;
@@ -146,7 +141,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
     kind = graphic_kind_for(f, country)
     f["_graphic"] = kind
     f["_graphic_side"] = "centre"
-    print(f"table v32 palette={palette['name']} accent={accent} "
+    print(f"table v33 palette={palette['name']} accent={accent} "
           f"graphic={kind} rows={len(table['rows'])} people_photos=none")
 
     graphic = mini_graphic_html(kind, "benefits", country)
@@ -161,9 +156,6 @@ def render_table_poster(f, content, outdir, country="", url=""):
     title_html = "".join(
         f'<span class="title-line">{esc(line)}</span>'
         for line in table["title_lines"])
-    stat = table.get("stat") or {}
-    stat_size = 44 if len(str(stat.get("value", ""))) <= 6 else \
-        36 if len(str(stat.get("value", ""))) <= 8 else 30
     path_len = len("insurab.com" + content["path"])
     path_size = 29 if path_len <= 36 else 25 if path_len <= 44 else 22
     # Neutral label tint / row line; deadline peach + red stay fixed.
@@ -173,9 +165,6 @@ def render_table_poster(f, content, outdir, country="", url=""):
 <section class="slide table-poster" style="--accent:{accent};
   --slide-bg:{palette['bg']};--tint:{tint};--line:{line}">
   <div class="frame"></div>
-  <div class="head">
-    <img class="logo" src="{file_url(os.path.join(ASSETS, 'insurab-logo.png'))}" alt="Insurab">
-  </div>
   <div class="hero">
     <div class="tag">{_cap_tile()}
       <div class="tag-text">{esc(table['tag'][0])}<br>{esc(table['tag'][1])}</div>
@@ -185,10 +174,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
       <div class="org-name">{esc(table['org_name'])}</div>
       <div class="org-sub">{esc(table.get('org_sub', 'Organisation'))}</div>
     </div>
-    <div class="stat-badge">
-      <div class="stat-value" style="font-size:{stat_size}px">{esc(stat.get('value', ''))}</div>
-      <div class="stat-label">{esc(stat.get('label', ''))}</div>
-    </div>
+    <img class="logo-icon" src="{file_url(os.path.join(ASSETS, 'insurab-icon.png'))}" alt="Insurab">
   </div>
   <div class="redline">{flag} {esc(table['redline'])}</div>
   <h1>{title_html}</h1>
@@ -222,7 +208,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
           const slide = document.querySelector('.slide');
           const sr = slide.getBoundingClientRect();
           slide.querySelectorAll('.tvalue,.tlabel,.title-line,.redline,' +
-            '.footer-action,.path,.org-name,.tag-text,.stat-value').forEach(el => {
+            '.footer-action,.path,.org-name,.tag-text').forEach(el => {
             if (el.scrollWidth > el.clientWidth + 4)
               bad.push('text-overflow:' + el.className);
             const r = el.getBoundingClientRect();

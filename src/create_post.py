@@ -1828,9 +1828,15 @@ def qa_checklist_table(content, f=None):
         and (not f or (f.get("_photo") is None and f.get("_photo_cta") is None
                        and (bool(f.get("_graphic")) or not f.get("_rendered")))),
         str((f or {}).get("_graphic")))
-    add("table: NO handle, transparent logo RIGHT, red decoration only",
+    add("table: NO handle, Insurab ICON only top-right hero row, "
+        "no full logo text/stat badge, red decoration only",
         "@insurab.global" not in src and 'class="handle"' not in src
-        and "insurab-logo.png" in src and ".logo{height:68px" in src.replace(" ", "")
+        and "insurab-icon.png" in src and "insurab-logo.png" not in src
+        and "insurab-logo-white.png" not in src
+        and 'class="logo-icon"' in src and "stat-badge" not in src
+        and ".logo-icon{width:180px;height:180px" in src.replace(" ", "")
+        and src.find('class="tag"') < src.find('class="org-card"')
+        < src.find('class="logo-icon"')
         and "background:none" in src.replace(" ", "")
         and ".redline{" in src.replace(" ", "") and "#b01820" in src
         and ".trow.deadline.tlabel{background:#fde0c4" in src.replace(" ", ""))
