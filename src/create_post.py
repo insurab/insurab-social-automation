@@ -1188,7 +1188,167 @@ def build_content(f):
         print("slide text QA issues:", "; ".join(issues))
     return content, keyword
 
+# ---------- /table style: single table poster (Khalid files 2026-12-21) ----------
+def _short_value(text, max_len=44):
+    """Short complete table value, never wrapped/truncated mid-phrase:
+    first clean clause that fits, else '' so the row is dropped."""
+    t = re.sub(r"\s+", " ", html.unescape(str(text or ""))).strip()
+    t = re.sub(r"\barticles\b", "guides", t, flags=re.I)
+    t = re.sub(r"\barticle\b", "guide", t, flags=re.I)
+    if not t:
+        return ""
+    for cand in [t] + [c.strip() for c in re.split(r";|,|\s+—\s+|\s+-\s+", t)]:
+        cand = cand.strip().rstrip(".")
+        if cand and len(cand) <= max_len and not validate_line(cand, max_len):
+            return cand
+    return ""
+
+def _org_short(f):
+    host = re.sub(r"\s+", " ", f.get("Host", "")).strip()
+    if is_course_list(f) and host:
+        names = [re.sub(r"\s*\(.*?\)", "", n).strip()
+                 for n in host.split(",") if n.strip()]
+        if len(names) > 3:
+            return ", ".join(names[:3]) + " and more"
+        return ", ".join(names)
+    if "," in host:  # "Graduate School of Science, University of Tokyo (Japan)"
+        tail = host.rsplit(",", 1)[1].strip()
+        tail = re.sub(r"\s*\(.*?\)\s*$", "", tail).strip()
+        if 3 <= len(tail) <= 40:
+            return tail
+    return _short_value(host, 40) or _short_value(
+        re.sub(r"\b20\d{2}\b.*$", "", f["Title"]), 40)
+
+def build_table_content(f):
+    """Single table poster content: 5-7 short verified rows,
+    Deadline always last. No invented funding/deadline/eligibility;
+    'fully funded' only when the article says so explicitly."""
+    country, keyword = country_of(f), keyword_for(f)
+    kind = type_of(f)
+    path = re.sub(r"^https?://[^/]+", "", URL or "").rstrip("/") or "/"
+    blob = " ".join([f["Title"], f.get("Intro", ""),
+                     f.get("What it covers", "")]
+                    + f.get("Benefits", [])).lower()
+    rows = []
+    def add(label, value):
+        value = _short_value(value)
+        if value and label.lower() not in [r[0].lower() for r in rows]:
+            rows.append([label, value])
+    add("Organization", _org_short(f))
+    if is_course_list(f):
+        total, cred = course_counts(f)
+        add("Level", f.get("Level", ""))
+        add("Mode", "Online, self-paced")
+        add("Open To", "Anyone online" if re.search(
+            r"anyone online|international learners|open to",
+            f.get("Who can apply", "") + f.get("Intro", ""), re.I)
+            else f.get("Who can apply", ""))
+        add("Cost", "Free lessons" if "free" in blob else "")
+        if cred and total:
+            add("Certificate", f"Free in {cred} of {total} courses")
+        elif "certificate" in blob:
+            add("Certificate", "Check each course")
+    else:
+        add("Level", re.sub(r"\s+students?\b.*$", "",
+                            f.get("Level", ""), flags=re.I)
+            if "bachelor" in f.get("Level", "").lower()
+            else f.get("Level", ""))
+        prog = next((v for k, v in f.get("Dates", [])
+                     if "programme dates" in k.lower()
+                     or "program dates" in k.lower()), "")
+        if country:
+            add("Location", f"{country}, {prog.lower()}" if prog else country)
+        add("Open To", "Undergraduates outside " + country
+            if country and re.search(r"undergraduates?[^.]*outside",
+                                     f.get("Who can apply", ""), re.I)
+            else f.get("Who can apply", ""))
+        money = _money_fact(f)
+        if money:
+            is_range = bool(re.search(
+                r"[\d,]{5,}\s+to\s+[\d,]{5,}|depending on your home region",
+                blob))
+            add("Funding", ("Up to " + money.split(" a ")[0] + " allowance")
+                if is_range else
+                (money if re.search(r"a (month|week|day|year)$", money)
+                 else money + " allowance"))
+        elif "fully funded" in blob:
+            add("Funding", "Fully funded")
+        elif f.get("What it covers"):
+            add("Funding", f.get("What it covers", ""))
+        if re.search(r"free (housing|accommodation)|housing: free", blob):
+            add("Benefits", "Free housing included")
+        elif f.get("What it covers") and money:
+            add("Benefits", f.get("What it covers", ""))
+    if len(rows) < 5:
+        add("How to Apply", f.get("How to apply", ""))
+    if len(rows) < 5:
+        add("Status", re.split(r"\s*\(", f.get("Status", ""))[0])
+    rows = rows[:6]
+    # Deadline always last (peach row); full date + time + timezone.
+    if _deadline_date(f):
+        deadline = fmt_date(re.split(r"\s*\(", f.get("Deadline", ""))[0])
+    elif deadline_display(f) == "SELF-PACED":
+        deadline = "No deadline, open now"
+    elif f.get("Deadline"):
+        deadline = _short_value(fmt_date(f["Deadline"])) or "Check the dates"
+    else:
+        deadline = "Check the dates"
+    rows.append(["Deadline", deadline])
+    # Title: two balanced lines, never wrapped in the renderer.
+    title = re.sub(r"\s+", " ", f["Title"]).strip()
+    words = title.split()
+    best, best_diff = None, 10 ** 9
+    for i in range(1, len(words)):
+        a, b = " ".join(words[:i]), " ".join(words[i:])
+        if len(a) <= 34 and len(b) <= 34 and not re.search(
+                r"\b(with|for|in|of|to|and|the|a|an)$", a, re.I) \
+                and abs(len(a) - len(b)) < best_diff:
+            best, best_diff = [a, b], abs(len(a) - len(b))
+    title_lines = best or [title[:34], title[34:68].strip() or kind.title()]
+    if is_course_list(f):
+        tag = ["Free Online", "Courses"]
+        _t, _c = course_counts(f)
+        redline = ("Free certificate or badge \u2022 Online" if _c
+                   else "Online \u2022 Self-paced")
+        footer = "APPLY NOW & START LEARNING!"
+    else:
+        tag = [kind.title(), f"in {country}" if country else "Abroad"]
+        redline = (f"{kind.title()} \u2022 {country}" if country
+                   else kind.title())
+        if "fully funded" in blob:
+            redline = "Fully Funded \u2022 " + redline
+        footer = (f"APPLY NOW & {kind.upper()} IN {country.upper()}!"
+                  if country and kind in ("internship", "fellowship")
+                  else "APPLY NOW!")
+    hook = pick_hook(f, country, "studies", URL)
+    content = {"name": "table-post", "style": "table",
+               "theme": theme_for(f), "keyword": keyword, "path": path,
+               "slides": [{"type": "table", "tag": "Table poster",
+                           "keyword": keyword, "path": path}],
+               "table": {"tag": tag, "org_name": _org_short(f),
+                         "org_sub": "Providers" if is_course_list(f) else "Organisation",
+                         "redline": redline, "title_lines": title_lines,
+                         "rows": rows, "footer": footer,
+                         "stat": big_number_for(f, hook)}}
+    issues = validate_content(content)
+    if issues:
+        print("table text QA issues:", "; ".join(issues))
+    return content, keyword
+
+
 def slide_text_dump(content):
+    if content.get("style") == "table":
+        t = content["table"]
+        lines = ["--- table poster ---",
+                 "TAG: " + " / ".join(t["tag"]),
+                 "ORG: " + t["org_name"],
+                 "REDLINE: " + t["redline"],
+                 "TITLE: " + " / ".join(t["title_lines"])]
+        lines += [f"{k}: {v}" for k, v in t["rows"]]
+        lines += ["FOOTER: " + t["footer"],
+                  f"CTA: comment {content['keyword'].upper()} / {CTA_TEXT}",
+                  "PATH: insurab.com" + content.get("path", "")]
+        return "\n".join(lines)
     lines = []
     for i, s in enumerate(content["slides"], 1):
         lines.append(f"--- slide {i} ({s.get('kind') or s['type']}) "
@@ -1219,6 +1379,48 @@ FILLER = re.compile(r"check the guide|see the full guide for the exact|"
                     r"check the full guide before you apply", re.I)
 
 def validate_content(content):
+    if content.get("style") == "table":
+        issues = []
+        t = content.get("table") or {}
+        rows = t.get("rows", [])
+        if len(content.get("slides", [])) != 1:
+            issues.append("table: must be exactly 1 poster")
+        if not 5 <= len(rows) <= 7:
+            issues.append(f"table: {len(rows)} rows (need 5-7)")
+        if not rows or rows[-1][0] != "Deadline":
+            issues.append("table: Deadline row must be last")
+        if content.get("keyword", "").lower() in GENERIC_KW:
+            issues.append(f"generic keyword: {content.get('keyword')!r}")
+        if content.get("keyword", "") != content.get("keyword", "").upper():
+            issues.append("keyword not uppercase")
+        if not content.get("path") or content["path"] == "/":
+            issues.append("table: exact path missing")
+        texts = [("tag", " ".join(t.get("tag", []))),
+                 ("org", t.get("org_name", "")),
+                 ("redline", t.get("redline", "")),
+                 ("footer", t.get("footer", "")),
+                 ("path", "insurab.com" + content.get("path", ""))]
+        texts += [("title", x) for x in t.get("title_lines", [])]
+        for label, value in rows:
+            texts += [("row label", label), ("row value", value)]
+            if len(value) > 46:
+                issues.append(f"table row too long (would wrap): {value!r}")
+        for where, txt in texts:
+            if where == "row label":
+                if txt not in ("Organization", "Level", "Mode", "Location",
+                               "Open To", "Cost", "Funding", "Certificate",
+                               "Benefits", "How to Apply", "Status",
+                               "Deadline"):
+                    issues.append(f"table row label not standard: {txt!r}")
+                continue
+            if txt and FILLER.search(txt):
+                issues.append(f"table {where}: filler: {txt!r}")
+            if txt and re.search(r"\barticles?\b|\bguide\b", txt, re.I) \
+                    and where in ("footer", "redline"):
+                issues.append(f"table {where}: guide/article word: {txt!r}")
+            if txt and where != "title" and validate_line(txt, 110):
+                issues.append(f"table {where}: {validate_line(txt, 110)}: {txt!r}")
+        return issues
     issues = []
     if len(content["slides"]) != 5:
         issues.append(f"slide count {len(content['slides'])} != 5")
@@ -1315,9 +1517,103 @@ def validate_content(content):
                 issues.append(f"slide {i} row {r.get('n')}: empty description card")
     return issues
 
+
+def qa_checklist_table(content, f=None):
+    """QA gate for /table: FAIL blocks the preview (see main)."""
+    t = content["table"]
+    rows = t["rows"]
+    dump = slide_text_dump(content)
+    checks = []
+    def add(name, ok, detail=""):
+        checks.append((name, bool(ok), detail))
+    add("table: exactly 1 poster", len(content["slides"]) == 1)
+    _issues = validate_content(content)
+    if f:
+        for line in caption(f, content["keyword"]).splitlines():
+            if line.strip() and validate_line(line, 220):
+                _issues.append(f"caption: {validate_line(line, 220)}: {line!r}")
+            if re.search(r"\barticles?\b|comment this|i.ll dm|full guide",
+                         line, re.I):
+                _issues.append(f"caption: article/guide/unprofessional: {line!r}")
+    add("table: no truncated/duplicated/hedged/filler lines",
+        not _issues, "; ".join(_issues))
+    add("table: 5-7 rows, Deadline last (peach)",
+        5 <= len(rows) <= 7 and rows[-1][0] == "Deadline", str(rows))
+    add("table: row values short, one line, no wrap",
+        all(len(v) <= 46 and "\n" not in v for _k, v in rows),
+        str([v for _k, v in rows if len(v) > 46]))
+    add("table: specific keyword (not generic/country)",
+        content["keyword"].lower() not in GENERIC_KW
+        and content["keyword"] == content["keyword"].upper(),
+        content["keyword"])
+    add("table: exact Insurab path shown",
+        bool(content.get("path")) and content["path"] != "/"
+        and ("insurab.com" + content["path"]) in dump, content.get("path", ""))
+    _blob = " ".join([f.get("Title", ""), f.get("Intro", "")]
+                     + f.get("Benefits", [])).lower() if f else ""
+    add("table: no fake fully-funded claim",
+        "fully funded" not in dump.lower() or "fully funded" in _blob, dump[:120])
+    if f and _deadline_date(f):
+        add("table: deadline date matches article",
+            fmt_date(re.split(r"\s*\(", f.get("Deadline", ""))[0]) in rows[-1][1],
+            rows[-1][1])
+    if f and is_course_list(f):
+        add("table: course deadline honest (no deadline, open now)",
+            rows[-1][1] == "No deadline, open now", rows[-1][1])
+    try:
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "render_table.py")).read()
+    except Exception:
+        src = ""
+    add("table: designed graphic related, no people/stock/building photos",
+        "mini_graphic_html(kind" in src and "graphic_kind_for" in src
+        and "fetch_real_photos" not in src and "treat_hero" not in src
+        and 'class="photo' not in src
+        and (not f or (f.get("_photo") is None and f.get("_photo_cta") is None
+                       and (bool(f.get("_graphic")) or not f.get("_rendered")))),
+        str((f or {}).get("_graphic")))
+    add("table: handle LEFT, transparent logo RIGHT, red decoration only",
+        'class="handle">@insurab.global' in src
+        and "insurab-logo.png" in src and ".logo{height:68px" in src.replace(" ", "")
+        and "background:none" in src.replace(" ", "")
+        and ".redline{" in src.replace(" ", "") and "#b01820" in src
+        and ".trow.deadline.tlabel{background:#fde0c4" in src.replace(" ", ""))
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from render_visual import PALETTES, contrast_ratio, palette_for
+        _pal = (f or {}).get("_palette_data") or palette_for(
+            (f or {}).get("ArticleUrl", ""), (f or {}).get("Title", ""), "table")
+        _samples = {
+            palette_for("https://insurab.com/free-ai-courses-with-certificates/",
+                        "Free AI Courses", "table")["name"],
+            palette_for("https://insurab.com/utrip-summer-internship/",
+                        "UTRIP Summer Internship", "table")["name"]}
+        _colour_ok = (len(PALETTES) >= 10 and len(_samples) == 2
+                      and contrast_ratio(_pal["accent"], _pal["bgs"][1]) >= 4.5
+                      and contrast_ratio("#ffffff", _pal["accent"]) >= 4.5
+                      and contrast_ratio("#16130e", _pal["tints"][1]) >= 7)
+        _detail = _pal["name"]
+    except Exception as _exc:
+        _colour_ok, _detail = False, str(_exc)
+    add("table: new palette per opportunity, readable contrast",
+        _colour_ok and "palette_for(" in src and '"table")' in src, _detail)
+    add("table: visual QA no overflow/clip/overlap",
+        "_visual_qa" in src and (not f or not f.get("_visual_qa")),
+        str((f or {}).get("_visual_qa")))
+    if f:
+        cap = caption(f, content["keyword"])
+        add("table: caption exact link + keyword + disclaimer",
+            ("insurab.com" + content["path"]) in cap
+            and f"Comment {content['keyword'].upper()}" in cap
+            and "is not affiliated with" in cap
+            and "full guide" not in cap.lower(), cap[:160])
+    return checks
+
 def qa_checklist(content, f=None):
     """Pre-preview QA checklist: every item PASS/FAIL, logged before
     the preview is sent. A FAIL stops the preview (see main)."""
+    if content.get("style") == "table":
+        return qa_checklist_table(content, f)
     slides = content["slides"]
     dump = slide_text_dump(content)
     checks = []
@@ -1807,6 +2103,37 @@ def qa_report(content, f=None):
     return "\n".join(lines)
 
 def caption(f, keyword):
+    if f.get("_style") == "table":
+        title = clean_slide_line(f["Title"], 140) or "Insurab opportunity"
+        if is_course_list(f):
+            _total, _cred = course_counts(f)
+            sentence = (f"{_total} self-paced courses, {_cred} with a free "
+                        f"certificate or badge." if _total and _cred else
+                        clean_slide_line(f.get("What it covers", ""), 120))
+            action = "Enroll Now"
+            tags = ["#FreeCourses", "#AICourses", "#FreeCertificates",
+                    "#OnlineLearning", "#InternationalStudents"]
+        else:
+            sentence = (complete_sentence(f.get("Intro", ""), 170)
+                        or clean_slide_line(f.get("What it covers", ""), 120))
+            action = "Apply Now"
+            country = country_of(f).replace(" ", "")
+            tags = ["#Scholarships2027", "#InternationalStudents"]
+            if country:
+                tags.insert(1, f"#StudyIn{country}")
+            tags += ["#Scholarships", "#Opportunities"]
+        if sentence and not sentence.endswith("."):
+            sentence += "."
+        sentence = re.sub(r"\barticles\b", "guides", sentence, flags=re.I)
+        sentence = re.sub(r"\barticle\b", "guide", sentence, flags=re.I)
+        path = re.sub(r"^https?://[^/]+", "", URL or "").rstrip("/")
+        link = "https://insurab.com" + path if path else "https://insurab.com"
+        return (f"\U0001F393 {title}\n{sentence} \U0001F30D\n"
+                f"\U0001F517 {action}: {link}\n"
+                f"Comment {keyword.upper()} to get the link\n"
+                f"Insurab is not affiliated with {_org_short(f)}. "
+                f"Details are subject to official terms.\n"
+                + " ".join(tags[:5]))
     deadline = short_date(f.get("Deadline", "")) if _deadline_date(f) else ""
     title = clean_slide_line(f["Title"], 140) or "Insurab opportunity"
     hook = f"🎓 {title}" + (f" — apply by {deadline.title()}." if deadline
@@ -1875,13 +2202,34 @@ def render_carousel(f, outdir="out", style="carousel"):
         fh.write(report + "\n")
     return files, content, keyword
 
+
+def render_table(f, outdir="out"):
+    f["_style"] = "table"
+    content, keyword = build_table_content(f)
+    os.makedirs(outdir, exist_ok=True)
+    with open(os.path.join(outdir, "content.json"), "w") as fh:
+        json.dump(content, fh, ensure_ascii=False, indent=1)
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    from render_table import render_table_poster
+    files = render_table_poster(f, content, outdir, country_of(f), URL)
+    f["_rendered"] = True
+    report = qa_report(content, f); print(report)
+    with open(os.path.join(outdir, "slide-text.txt"), "w") as fh:
+        fh.write(slide_text_dump(content) + "\n\n" + report + "\n")
+    with open(os.path.join(outdir, "qa-checklist.txt"), "w") as fh:
+        fh.write(report + "\n")
+    return files, content, keyword
+
 def main():
     f = facts(fetch(URL))
     if f.get("Status", "").lower().startswith("closed"):
         print("Article status closed, stopping"); sys.exit(1)
     os.makedirs("out", exist_ok=True)
-    if STYLE in ("carousel", "carousel2"):
-        files, _content, keyword = render_carousel(f, style=STYLE)
+    if STYLE in ("carousel", "carousel2", "table"):
+        if STYLE == "table":
+            files, _content, keyword = render_table(f)
+        else:
+            files, _content, keyword = render_carousel(f, style=STYLE)
         failed = [(n, d) for n, ok, d in qa_checklist(_content, f) if not ok]
         if failed:
             print("QA FAILED, preview not sent:")

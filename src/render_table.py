@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Insurab /table style: single 1080x1350 table poster.
+
+Adapted from Khalid's uploaded make_poster.py /
+Insurab-Table-Poster-Prompt.md layout (frame, tag tile, centre
+organisation card, red tag line, two-line title, 5-7 row table
+with peach Deadline row last, footer action + Insurab link),
+with the current automation rules on top: designed graphics only
+(no people/stock/building photos, no fake organisation logo),
+new curated palette per opportunity, @insurab.global LEFT,
+transparent Insurab logo RIGHT, specific keyword, exact path.
+Facts come only from create_post.build_table_content().
+"""
+import html as html_mod
+import os
+import re
+
+from render_visual import (ASSETS, file_url, flag_html, graphic_kind_for,
+                           mini_graphic_html, palette_for, row_icon)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RED = "#b01820"          # decoration only: cap tile, tag line, bar
+PEACH_LABEL = "#fde0c4"  # deadline row always peach
+PEACH_VALUE = "#fef3e8"
+PEACH_TEXT = "#8a3b0f"
+INK = "#1a1a2e"
+
+
+def esc(s):
+    return html_mod.escape(re.sub(r"<[^>]+>", "", str(s or "")), quote=False)
+
+
+CSS = """
+@font-face{font-family:Poppins;src:url(__FONTS__/Poppins-Bold.ttf);font-weight:700}
+@font-face{font-family:Poppins;src:url(__FONTS__/Poppins-Medium.ttf);font-weight:500}
+@font-face{font-family:Poppins;src:url(__FONTS__/Poppins-SemiBold.ttf);font-weight:600}
+@font-face{font-family:Inter;src:url(__FONTS__/Inter.ttf);font-weight:100 900}
+*{margin:0;padding:0;box-sizing:border-box;font-family:Poppins,sans-serif}
+body{background:#ddd}
+.slide{width:1080px;height:1350px;position:relative;overflow:hidden;
+  background:var(--slide-bg);color:#1a1a2e;padding:56px 64px 64px}
+.frame{position:absolute;inset:40px;border:10px solid var(--accent);
+  border-radius:8px;pointer-events:none;z-index:6}
+.head{display:flex;justify-content:space-between;align-items:flex-start}
+.handle{font-family:Inter,sans-serif;font-weight:800;font-size:28px;
+  text-transform:lowercase;padding-top:16px}
+.logo{height:68px;display:block;background:none}
+.hero{display:grid;grid-template-columns:252px minmax(0,1fr) 204px;gap:22px;
+  align-items:center;margin-top:4px}
+.tag{display:flex;align-items:center;gap:16px}
+.tag-tile{width:76px;height:76px;flex:0 0 76px;background:#fff;
+  border-radius:18px;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 8px 24px rgba(22,19,14,.10)}
+.tag-tile svg{width:52px;height:52px}
+.tag-text{font-weight:700;font-size:27px;line-height:1.25;color:var(--accent);white-space:nowrap}
+.org-card{background:#fff;border:3px solid var(--line);border-radius:34px;
+  min-height:205px;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:2px;padding:14px 20px 18px;text-align:center}
+.org-card .mini-graphic{width:155px;height:138px;position:relative}
+.org-card .mini-graphic svg{width:100%;height:100%}
+.org-name{font-weight:700;font-size:27px;line-height:1.2;color:var(--accent);
+  max-width:100%;overflow:hidden}
+.org-sub{font-size:19px;font-weight:600;letter-spacing:2.5px;
+  text-transform:uppercase;color:#6b7280}
+.stat-badge{background:var(--accent);color:#fff;border-radius:999px;
+  width:196px;height:196px;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;text-align:center;padding:20px;justify-self:end;
+  box-shadow:0 14px 34px rgba(22,19,14,.16)}
+.stat-badge .stat-value{font-weight:700;font-size:44px;line-height:1.05}
+.stat-badge .stat-label{font-size:19px;font-weight:600;line-height:1.25;
+  text-transform:uppercase;letter-spacing:1px;margin-top:6px}
+.redline{text-align:center;color:#b01820;font-weight:700;font-size:33px;
+  margin-top:18px;white-space:nowrap;overflow:hidden}
+h1{text-align:center;color:var(--accent);font-weight:700;font-size:60px;
+  line-height:1.12;margin-top:8px}
+h1 .title-line{display:block;white-space:nowrap}
+.table{margin-top:22px;border:4px solid var(--accent);border-radius:22px;
+  overflow:hidden;background:#fff}
+.trow{display:grid;grid-template-columns:252px 1fr;min-height:70px}
+.trow + .trow{border-top:2px solid var(--line)}
+.tlabel{background:var(--tint);color:var(--accent);font-weight:700;
+  font-size:28px;display:flex;align-items:center;padding:10px 26px;
+  white-space:nowrap;overflow:hidden}
+.tvalue{background:#fff;color:#1a1a2e;font-weight:500;font-size:29px;
+  display:flex;align-items:center;padding:10px 26px;white-space:nowrap;
+  overflow:hidden}
+.trow.deadline .tlabel{background:#fde0c4;color:#8a3b0f}
+.trow.deadline .tvalue{background:#fef3e8;font-weight:700}
+.footer{margin-top:18px;text-align:center}
+.red-bar{width:120px;height:7px;border-radius:4px;background:#b01820;
+  margin:0 auto 16px}
+.footer-action{color:var(--accent);font-weight:700;font-size:37px;
+  white-space:nowrap;overflow:hidden}
+.footer-link{display:flex;align-items:center;justify-content:center;gap:16px;
+  margin-top:10px}
+.path{font-weight:700;font-size:29px;color:#3c1e1e;white-space:nowrap}
+.kw-pill{background:var(--accent);color:#fff;font-weight:700;font-size:24px;
+  border-radius:999px;padding:9px 24px;white-space:nowrap}
+.flag-badge{display:inline-flex;vertical-align:middle}
+.flag-badge svg{width:44px;height:30px;border-radius:6px}
+"""
+
+
+def _cap_tile():
+    return ('<div class="tag-tile" aria-hidden="true"><svg viewBox="0 0 100 100">'
+            f'<polygon points="50,18 94,42 50,66 6,42" fill="{RED}"/>'
+            f'<path d="M28 54v20c0 12 44 12 44 0V54L50 66z" fill="{RED}"/>'
+            f'<path d="M94 42v30" stroke="{RED}" stroke-width="6" '
+            'stroke-linecap="round"/></svg></div>')
+
+
+def render_table_poster(f, content, outdir, country="", url=""):
+    os.makedirs(outdir, exist_ok=True)
+    table = content["table"]
+    palette = palette_for(url or f.get("ArticleUrl", ""),
+                          f.get("Title", ""), "table")
+    accent = palette["accent"]
+    f["_palette"] = palette["name"]
+    f["_palette_data"] = palette
+    f["_photo"] = None
+    f["_photo_cta"] = None
+    f["_photo_ids"] = []
+    kind = graphic_kind_for(f, country)
+    f["_graphic"] = kind
+    f["_graphic_side"] = "centre"
+    print(f"table v31 palette={palette['name']} accent={accent} "
+          f"graphic={kind} rows={len(table['rows'])} people_photos=none")
+
+    graphic = mini_graphic_html(kind, "benefits", country)
+    graphic = graphic.replace("__ACCENT__", accent).replace(
+        "#ffd23f", palette["highlight"])
+    flag = ""  # country already in tag/redline; flag svg blobbed at small size
+    rows_html = ""
+    for i, (label, value) in enumerate(table["rows"]):
+        cls = "trow deadline" if i == len(table["rows"]) - 1 else "trow"
+        rows_html += (f'<div class="{cls}"><div class="tlabel">{esc(label)}</div>'
+                      f'<div class="tvalue">{esc(value)}</div></div>')
+    title_html = "".join(
+        f'<span class="title-line">{esc(line)}</span>'
+        for line in table["title_lines"])
+    stat = table.get("stat") or {}
+    stat_size = 44 if len(str(stat.get("value", ""))) <= 6 else \
+        36 if len(str(stat.get("value", ""))) <= 8 else 30
+    path_len = len("insurab.com" + content["path"])
+    path_size = 29 if path_len <= 36 else 25 if path_len <= 44 else 22
+    # tint/line derived from palette light tints (prompt: label tint,
+    # row line); deadline peach and red decoration stay fixed.
+    tint = palette["tints"][1]
+    line = palette["tints"][0]
+    section = f"""
+<section class="slide table-poster" style="--accent:{accent};
+  --slide-bg:{palette['bgs'][1]};--tint:{tint};--line:{line}">
+  <div class="frame"></div>
+  <div class="head">
+    <div class="handle">@insurab.global</div>
+    <img class="logo" src="{file_url(os.path.join(ASSETS, 'insurab-logo.png'))}" alt="Insurab">
+  </div>
+  <div class="hero">
+    <div class="tag">{_cap_tile()}
+      <div class="tag-text">{esc(table['tag'][0])}<br>{esc(table['tag'][1])}</div>
+    </div>
+    <div class="org-card" data-designed-graphic="{esc(kind)}">
+      {graphic}
+      <div class="org-name">{esc(table['org_name'])}</div>
+      <div class="org-sub">{esc(table.get('org_sub', 'Organisation'))}</div>
+    </div>
+    <div class="stat-badge">
+      <div class="stat-value" style="font-size:{stat_size}px">{esc(stat.get('value', ''))}</div>
+      <div class="stat-label">{esc(stat.get('label', ''))}</div>
+    </div>
+  </div>
+  <div class="redline">{flag} {esc(table['redline'])}</div>
+  <h1>{title_html}</h1>
+  <div class="table">{rows_html}</div>
+  <div class="footer">
+    <div class="red-bar"></div>
+    <div class="footer-action">{esc(table['footer'])}</div>
+    <div class="footer-link">
+      <span class="path" style="font-size:{path_size}px">insurab.com{esc(content['path'])}</span>
+      <span class="kw-pill">comment {esc(content['keyword'])}</span>
+    </div>
+  </div>
+</section>"""
+    css = CSS.replace("__FONTS__", file_url(os.path.join(ASSETS, "fonts")))
+    page_html = (f"<!doctype html><html><head><meta charset='utf-8'>"
+                 f"<style>{css}</style></head><body>{section}</body></html>")
+    html_path = os.path.join(outdir, "table-poster.html")
+    with open(html_path, "w") as fh:
+        fh.write(page_html)
+    from playwright.sync_api import sync_playwright
+    files = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1080, "height": 1350},
+                                device_scale_factor=1)
+        page.goto(file_url(html_path))
+        page.wait_for_timeout(700)
+        # Visual QA: nothing wraps, clips or leaves the frame.
+        bad = page.evaluate("""() => {
+          const bad = [];
+          const slide = document.querySelector('.slide');
+          const sr = slide.getBoundingClientRect();
+          slide.querySelectorAll('.tvalue,.tlabel,.title-line,.redline,' +
+            '.footer-action,.path,.org-name,.tag-text,.stat-value').forEach(el => {
+            if (el.scrollWidth > el.clientWidth + 4)
+              bad.push('text-overflow:' + el.className);
+            const r = el.getBoundingClientRect();
+            if (r.left < sr.left + 44 || r.right > sr.right - 44)
+              bad.push('outside-frame:' + el.className);
+          });
+          slide.querySelectorAll('.trow').forEach(rw => {
+            if (rw.scrollHeight > rw.clientHeight + 4)
+              bad.push('row-content-overflow');
+          });
+          const foot = slide.querySelector('.footer');
+          if (foot && foot.getBoundingClientRect().bottom > sr.bottom - 52)
+            bad.push('footer-clip');
+          const tbl = slide.querySelector('.table');
+          if (tbl && foot && tbl.getBoundingClientRect().bottom >
+              foot.getBoundingClientRect().top - 8)
+            bad.push('table-footer-overlap');
+          return [...new Set(bad)];
+        }""")
+        f["_visual_qa"] = bad
+        print(f"table visual QA: {'FAIL ' + str(bad) if bad else 'PASS'}")
+        path = os.path.join(outdir, "post-1.png")
+        page.query_selector(".slide").screenshot(path=path)
+        files.append(path)
+        browser.close()
+    return files
