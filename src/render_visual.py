@@ -153,9 +153,38 @@ def _topic(f):
             return queries, terms
     return [], []
 
+def _is_course_article(f):
+    """Course/list articles (free AI courses): the subject is online
+    learning, NOT a place. A generic glass campus/office building is
+    never relevant here (Khalid production screenshot 2026-12-21)."""
+    title = (f.get("Title", "") or "").lower()
+    blob = " ".join(str(f.get(k, "")) for k in
+                    ("Title", "Intro", "Level", "What it covers")).lower()
+    return bool(re.search(r"\bcourses?\b|\bcertificates?\b|online learning|e-?learning", title)) and bool(
+        f.get("CourseList") or f.get("What it covers") or f.get("Level")
+        or re.search(r"online|self-paced|free certificate", blob))
+
+COURSE_QUERIES = [
+    "student laptop online learning smiling",
+    "young woman laptop studying online course smiling",
+    "student computer programming smiling",
+    "person holding certificate laptop smiling",
+    "online learning student headphones laptop",
+    "student artificial intelligence laptop",
+]
+
 def _photo_queries(f, country):
     """Strict relevance: host/topic first, then destination campus/
-    landmark. Never generic street/backpack/walking-away people."""
+    landmark. Never generic street/backpack/walking-away people.
+    Course articles: student+laptop/computer/online/certificate/AI
+    searches ONLY - no campus/building/place queries at all."""
+    if _is_course_article(f):
+        qs = list(COURSE_QUERIES)
+        blob = (f.get("Title", "") + " " + f.get("Intro", "")).lower()
+        if re.search(r"artificial intelligence|\bai\b", blob):
+            qs.insert(0, "student artificial intelligence computer smiling")
+            qs.insert(1, "ai robot student laptop")
+        return list(dict.fromkeys(qs))
     topic_q, _terms = _topic(f)
     c = country.lower()
     dest = {
@@ -202,6 +231,10 @@ def _relevance_terms(f, country):
     """v15: ONLY topic/host/destination terms. Generic words
     (university/campus/building/architecture/...) are NOT relevance:
     they let any brick building pass for Woods Hole in production."""
+    if _is_course_article(f):
+        return ["laptop", "computer", "online learning", "e-learning",
+                "certificate", "artificial intelligence", "programming",
+                "coding", "online course", "headphones"]
     _q, terms = _topic(f)
     out = list(terms)
     if country:
@@ -236,7 +269,7 @@ PERSON_FACE = re.compile(
     r"smil|portrait|looking at camera|face|happy|confident", re.I)
 PERSON_CONTEXT = re.compile(
     r"campus|university|laboratory|\blab\b|library|marine|ocean|"
-    r"research|classroom|lecture|studying|books", re.I)
+    r"research|classroom|lecture|studying|books|laptop|computer|online", re.I)
 # v16: empty scenery is never a cover. Sunset/beach/sea/sky with no
 # clear subject was the production failure (Woods Hole sunset/coast).
 EMPTY_LANDSCAPE = re.compile(
@@ -244,8 +277,20 @@ EMPTY_LANDSCAPE = re.compile(
     r"\bsea\b|ocean view|seascape|sky|clouds?|horizon|landscape|"
     r"scenery|nature|waterfront|bay view|harbor view|waves", re.I)
 OBJECT_SUBJECT = re.compile(
-    r"certificate|diploma|passport|boarding pass|microscope|"
-    r"laboratory equipment|telescope|satellite dish", re.I)
+    r"certificate|diploma|passport|boarding pass|microscope|laptop|"
+    r"computer|robot|laboratory equipment|telescope|satellite dish", re.I)
+# v21 course gate: subject must BE the learning (student with
+# laptop/computer, online learning, certificate, AI/robot/coding).
+# Building/campus/architecture/office/glass exterior never counts.
+COURSE_SUBJECT = re.compile(
+    r"laptop|computer|online learning|e-?learning|online course|"
+    r"certificate|diploma|artificial intelligence|\bai\b|robot|"
+    r"programming|coding|data science|headphones|webinar|"
+    r"studying online|distance learning", re.I)
+COURSE_GENERIC_BUILDING = re.compile(
+    r"\b(building|architecture|campus|office|glass|facade|exterior|"
+    r"headquarters|skyscraper|skyline|brick|modern building|"
+    r"university building|college building|school building)\b", re.I)
 LANDMARK_SUBJECT = re.compile(
     r"temple|tower|castle|shrine|canal|old town|"
     r"city hall|auditorium|gate|bridge|monument|cathedral|mosque|"
@@ -280,7 +325,7 @@ def _person_good(tags):
                 and not re.search(r"group|crowd|party|backpack|back view",
                                   tags, re.I))
 
-def _photo_reject_reason(tags, terms=()):
+def _photo_reject_reason(tags, terms=(), course=False):
     """v15 Pixabay gate. Returns a reason string, or None to accept.
     A hit must name the topic/host/destination in its tags/title.
     Generic building/skyline/city is rejected unless a specific
@@ -291,6 +336,22 @@ def _photo_reject_reason(tags, terms=()):
         return "dark/moody/vessel/buoy/pagoda subject"
     if EMPTY_LANDSCAPE.search(tags) and not _subject_present(tags):
         return "empty landscape/sunset/beach/sea/sky, no subject"
+    if course:
+        # v21: generic glass building/campus/office exterior is the
+        # exact production failure - reject unless the learning
+        # subject itself (student+laptop/computer/online/certificate/
+        # AI) is named in the tags/title.
+        if not COURSE_SUBJECT.search(tags):
+            if COURSE_GENERIC_BUILDING.search(tags):
+                return ("course article: generic building/campus/office "
+                        "exterior, no student/laptop/AI subject")
+            return ("course article: no student laptop/computer/online "
+                    "learning/certificate/AI subject")
+        if COURSE_GENERIC_BUILDING.search(tags) and not (
+                PERSON_SUBJECT.search(tags)
+                and re.search(r"laptop|computer|certificate", tags, re.I)):
+            return ("course article: generic building/campus/office "
+                    "exterior, no student/laptop/AI subject")
     if not _subject_present(tags):
         return "no clear person/object/landmark subject"
     matched = _matched_terms(tags, terms)
@@ -305,7 +366,7 @@ def _photo_reject_reason(tags, terms=()):
     # real landmark/topic subject is also in the tags.
     return None
 
-def _photo_score(title, w, h, terms=()):
+def _photo_score(title, w, h, terms=(), course=False):
     score = 0
     t = title.lower()
     for term in _matched_terms(title, terms):
@@ -313,6 +374,14 @@ def _photo_score(title, w, h, terms=()):
             score += 1  # broad country alone is almost no evidence
         else:
             score += 18 if " " in term else 10  # host/topic phrase wins
+    if course:
+        if COURSE_SUBJECT.search(title):
+            score += 30  # v21 learning subject is the relevance
+        if PERSON_SUBJECT.search(title) and re.search(
+                r"laptop|computer|online|certificate", title, re.I):
+            score += 20  # student actually learning beats object alone
+        if COURSE_GENERIC_BUILDING.search(title):
+            score -= 40  # generic building never wins a course cover
     if _person_good(title):
         score += 35  # v19 student/person beats place, reference style
     if BRIGHT_DAYLIGHT.search(title):
@@ -343,7 +412,7 @@ def _query_place_terms(queries):
                 out.append(term)
     return list(dict.fromkeys(out))
 
-def _pixabay_photos(queries, country="", seed="", terms=()):
+def _pixabay_photos(queries, country="", seed="", terms=(), course=False):
     """Pixabay free API (automation allowed). Key comes only from the
     PIXABAY_API_KEY environment secret; without it this returns None and
     the existing Openverse/Commons fallbacks run unchanged.
@@ -361,10 +430,13 @@ def _pixabay_photos(queries, country="", seed="", terms=()):
     # relevance gate below decides; a person search can never smuggle
     # in a generic photo, its tags must still name topic/destination.
     searches = list(queries)
-    if queries:
+    if course:
+        searches += ["student laptop smiling online learning",
+                     "young student computer certificate smiling"]
+    elif queries:
         searches += [f"{queries[0]} scientist smiling",
                      f"{queries[0]} student smiling"]
-    if country:
+    if country and not course:
         searches.append(f"student smiling university campus {country}")
     terms = list(dict.fromkeys(list(terms) + _query_place_terms(queries)))
     seen, cands = set(), []
@@ -388,8 +460,8 @@ def _pixabay_photos(queries, country="", seed="", terms=()):
             seen.add(hid)
             w = hit.get("imageWidth") or hit.get("webformatWidth") or 0
             h = hit.get("imageHeight") or hit.get("webformatHeight") or 0
-            reason = _photo_reject_reason(tags, terms)
-            score = _photo_score(tags, w, h, terms)
+            reason = _photo_reject_reason(tags, terms, course)
+            score = _photo_score(tags, w, h, terms, course)
             if not reason and (w < 900 or h < 600):
                 reason = "too small"
             if not reason and score < 10:
@@ -448,7 +520,7 @@ def _pixabay_photo(queries, country="", seed=""):
     return photos[0] if photos else None
 
 
-def _openverse_photos(queries, terms=()):
+def _openverse_photos(queries, terms=(), course=False):
     """One search attempt only: anonymous quota is tiny (10/day/IP)."""
     q = urllib.parse.quote(queries[0])
     url = (f"https://api.openverse.org/v1/images/?q={q}"
@@ -458,12 +530,12 @@ def _openverse_photos(queries, terms=()):
     data = _get_json(url)
     terms = list(dict.fromkeys(list(terms) + _query_place_terms(queries)))
     results = [r for r in data.get("results", [])
-               if not _photo_reject_reason(r.get("title", ""), terms)
+               if not _photo_reject_reason(r.get("title", ""), terms, course)
                and _photo_score(r.get("title", ""), r.get("width") or 0,
-                                r.get("height") or 0, terms) >= 10]
+                                r.get("height") or 0, terms, course) >= 10]
     results.sort(key=lambda r: -_photo_score(r.get("title", ""),
                                              r.get("width") or 0,
-                                             r.get("height") or 0, terms))
+                                             r.get("height") or 0, terms, course))
     out = []
     for r in results:
         if (r.get("width") or 0) >= 900 and (r.get("height") or 0) >= 600:
@@ -492,7 +564,7 @@ SYNONYMS = {"japan": ["japan", "tokyo", "kyoto", "fuji", "osaka", "nara", "hiros
             "usa": ["usa", "america", "united states"], "uk": ["london", "britain", "england"],
             "uae": ["dubai", "abu dhabi", "emirates"]}
 
-def _commons_photos(queries, country="", terms=()):
+def _commons_photos(queries, country="", terms=(), course=False):
     """Wikimedia Commons fallback, CC0 / CC BY only (no SA/NC/ND).
 
     Collects candidates across all queries and picks the most
@@ -502,6 +574,8 @@ def _commons_photos(queries, country="", terms=()):
                 "architecture","building"}
     _syn = SYNONYMS.get(country.lower(), [country.lower()]) if country else []
     _topic_terms = [t for t in terms if t not in _generic and t not in _syn]
+    if course:
+        _topic_terms = list(terms)
     # topic present (Woods Hole/ocean): country word alone ("USA" in a
     # Princeton title) is NOT destination relevance
     words = _topic_terms if _topic_terms else _syn
@@ -525,7 +599,7 @@ def _commons_photos(queries, country="", terms=()):
             title = p.get("title", "")
             desc0 = clean((em.get("ImageDescription") or {}).get("value", ""))
             artist0 = clean((em.get("Artist") or {}).get("value", ""))
-            if title in seen or BAD_PHOTO.search(title) or DARK_MOODY.search(title) or BAD_PHOTO.search(desc0[:400]) or not _subject_present(title) or (EMPTY_LANDSCAPE.search(title) and not _subject_present(title)) or re.search(
+            if title in seen or BAD_PHOTO.search(title) or DARK_MOODY.search(title) or BAD_PHOTO.search(desc0[:400]) or not _subject_present(title) or _photo_reject_reason(title, terms, course) or (EMPTY_LANDSCAPE.search(title) and not _subject_present(title)) or re.search(
                     r"army|soldier|military|minister|president|politician|"
                     r"signing ceremony|official visit",
                     desc0[:300] + " " + artist0, re.I):
@@ -534,7 +608,7 @@ def _commons_photos(queries, country="", terms=()):
                 continue
             seen.add(title)
             artist = clean((em.get("Artist") or {}).get("value", ""))
-            score = _photo_score(title, ii["width"], ii["height"], terms)
+            score = _photo_score(title, ii["width"], ii["height"], terms, course)
             desc = clean((em.get("ImageDescription") or {}).get("value", ""))
             # v13: match on TITLE, not description - a generic campus
             # photo whose description mentions a lab is not destination
@@ -542,7 +616,7 @@ def _commons_photos(queries, country="", terms=()):
                 w in title.lower() for w in words)
             if country_match:
                 score += 4
-                if re.search(r"university|campus|college|landmark|gate|tower|city hall|building|architecture",
+                if not course and re.search(r"university|campus|college|landmark|gate|tower|city hall|building|architecture",
                              title + " " + desc, re.I):
                     score += 6
             if country.lower() == "europe" and "dubai" in title.lower():
@@ -625,6 +699,10 @@ def fetch_real_photos(f, country, outdir, url=""):
     usable photo still returns it and the next finder is tried for #2."""
     queries = _photo_queries(f, country)
     terms = _relevance_terms(f, country)
+    course = _is_course_article(f)
+    if course:
+        print("course article: photo must be student/laptop/computer/"
+              "online/certificate/AI, generic building rejected")
     seed = (url or f.get("ArticleUrl", "")) + "|" + f.get("Title", "")
     found = []
     for finder in (_pixabay_photos, _openverse_photos, _commons_photos):
@@ -632,11 +710,11 @@ def fetch_real_photos(f, country, outdir, url=""):
             break
         try:
             if finder is _pixabay_photos:
-                credits = finder(queries, country, seed, terms)
+                credits = finder(queries, country, seed, terms, course)
             elif finder is _openverse_photos:
-                credits = finder(queries, terms)
+                credits = finder(queries, terms, course)
             else:
-                credits = finder(queries, country, terms)
+                credits = finder(queries, country, terms, course)
         except Exception as exc:
             print(f"photo search {finder.__name__} failed: {exc}")
             credits = []

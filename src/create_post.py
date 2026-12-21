@@ -1455,6 +1455,27 @@ def qa_checklist(content, f=None):
         and "walking away" in css_src and "_relevance_terms" in css_src
         and "students campus walking" not in css_src
         and "city people street" not in css_src)
+    _course_photos = [str((f or {}).get(k, {}).get("title", ""))
+                      for k in ("_photo", "_photo_cta")
+                      if (f or {}).get(k)]
+    _course_subject = re.compile(
+        r"laptop|computer|online learning|e-?learning|online course|"
+        r"certificate|diploma|artificial intelligence|\bai\b|robot|"
+        r"programming|coding|data science|headphones", re.I)
+    _course_building = re.compile(
+        r"\b(building|architecture|campus|office|glass|facade|exterior|"
+        r"headquarters|skyscraper|skyline|brick)\b", re.I)
+    add("v21 course photo student/laptop/AI, no generic building",
+        "COURSE_SUBJECT" in css_src
+        and "COURSE_GENERIC_BUILDING" in css_src
+        and "course article: generic building/campus/office" in css_src
+        and "student laptop online learning smiling" in css_src
+        and (not f or not is_course_list(f) or all(
+            _course_subject.search(x)
+            and not (_course_building.search(x)
+                     and not re.search(r"student|woman|man|person", x, re.I))
+            for x in _course_photos)),
+        "; ".join(_course_photos))
     add("v19 flag sometimes + confetti decor, student photo beats place",
         "def flag_html" in css_src and ".flag-badge{" in css_src
         and ".flag-big{" in css_src and "def confetti_html" in css_src
