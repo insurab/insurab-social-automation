@@ -92,7 +92,7 @@ h2{font-size:92px;line-height:1;font-weight:900;letter-spacing:-2.5px;text-trans
 .big{font-size:112px;line-height:.98;font-weight:900;letter-spacing:-3px;text-transform:lowercase;margin-top:34px;z-index:3}
 .cta .kw{display:inline-block;align-self:flex-start;margin-top:38px;background:#f7f1e3;border:3px solid __ACCENT__;color:__ACCENT__;border-radius:999px;padding:18px 46px;font-weight:900;z-index:3;box-shadow:0 16px 36px rgba(22,19,14,.14)}
 .cta p{font-size:39px;line-height:1.34;font-weight:600;color:#2a251c;margin-top:34px;max-width:600px;z-index:3}
-.cta .path{font-size:30px;font-weight:800;margin-top:20px;z-index:3;word-break:break-all;max-width:640px}
+.cta .path{font-size:30px;font-weight:800;margin-top:20px;z-index:3;overflow-wrap:break-word;max-width:640px}
 .foot{flex-shrink:0;margin-top:auto;padding-top:26px;border-top:3px solid rgba(22,19,14,.85);display:flex;justify-content:space-between;align-items:center;font-size:24px;font-weight:850;letter-spacing:1.6px;text-transform:uppercase;z-index:5}
 .foot .dots{display:flex;gap:10px;align-items:center}
 .foot .dots i{width:13px;height:13px;border-radius:50%;background:rgba(22,19,14,.28);display:block}
@@ -245,14 +245,14 @@ def dates_slide(s, i, n, deadline):
 
 
 def cta_slide(s, i, n, photo, side, decor, hook, country=""):
-    kw = clean(s.get("keyword", "INSURAB")).lower()
+    kw = clean(s.get("keyword", "INSURAB")).upper()
     path = clean(s.get("path", ""))
     kw_size = 64 if len(kw) > 9 else 78 if len(kw) > 7 else 92
     inner = f"""{head(i, n, 0, "")}
-<div class="eyebrow">want the link?</div>
-<div class="big">comment<br>this <span class="serif">word</span></div>
+<div class="eyebrow">{esc(clean(s.get("cta_eyebrow", "get the link")))}</div>
+<div class="big">{esc(clean(s.get("cta_heading", "comment")))}</div>{scribble_svg()}
 <div class="kw" style="font-size:{kw_size}px">&ldquo;{esc(kw)}&rdquo;</div>
-<p>i&rsquo;ll dm you the link to the article.</p>
+<p>We will send you the full guide link.</p>
 <div class="path">insurab.com{esc(path)}</div>
 {_decor_html(2 if clean(hook.get('date','')).upper() in ('SELF-PACED','NO DEADLINE') else (0 if decor != 0 else 2), hook, side, country)}
 {foot("insurab.com", i, n)}"""

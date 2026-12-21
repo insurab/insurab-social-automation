@@ -418,9 +418,9 @@ def make_rows(items, limit=4, tags=None, skip_labels=(), funding=False, require_
         if funding and not label.lower().startswith("not covered"):
             if MONEY_LABEL.search(label) and not HAS_NUMBER.search(
                     label + " " + desc):
-                desc = "Amount not confirmed in the article."
+                desc = "Amount not confirmed in the guide."
             elif desc and HEDGE.search(desc):
-                desc = "Amount not confirmed in the article."
+                desc = "Amount not confirmed in the guide."
         if desc and validate_line(desc, 110):
             desc = ""
         if funding and not desc and not label.lower().startswith("not covered"):
@@ -447,6 +447,10 @@ def clean_slide_line(s, max_len=110):
     still failing validate_line is dropped by the caller, so the
     fake/truncated protection in QA is not weakened."""
     t = re.sub(r"\s+", " ", html.unescape(s or "")).strip()
+    # Khalid 2026-12-21: never show the word "article" on a slide;
+    # the professional word is "guide" (QA also fails "article").
+    t = re.sub(r"\barticles\b", "guides", t, flags=re.I)
+    t = re.sub(r"\barticle\b", "guide", t, flags=re.I)
     if not t:
         return ""
     t = re.sub(r"\b(usually|generally),?\s*", "", t, flags=re.I)
@@ -544,7 +548,17 @@ GENERIC_KW = {"scholarship", "scholarships", "fellowship", "internship",
               "france", "canada", "australia", "turkey", "malaysia",
               "usa", "uk", "uae", "america", "england", "britain",
               "free", "online", "certificate", "certificates",
-              "best", "top", "list"}
+              "best", "top", "list", "link", "guide", "apply", "info",
+              "details", "now", "here", "word", "comment", "dm",
+              "send", "get", "insurab", "course"}
+
+# v23 professional CTA wording (both styles, Khalid 2026-12-21):
+# "get the link / comment COURSES / We will send you the full
+# guide link." Never "comment this word", never "i'll dm you the
+# link to the article", never a generic keyword like FREE.
+CTA_EYEBROW = "get the link"
+CTA_HEADING = "comment"
+CTA_TEXT = "We will send you the full guide link."
 
 def is_course_list(f):
     title = f.get("Title", "").lower()
@@ -1085,8 +1099,10 @@ def build_content(f):
                             if _deadline_date(f)
                             else "Save this post for later.")})
 
-    slides.append({"type": "cta", "keyword": keyword, "path": path,
-                   "big": big})
+    slides.append({"type": "cta", "keyword": keyword.upper(),
+                   "path": path, "big": big,
+                   "cta_eyebrow": CTA_EYEBROW,
+                   "cta_heading": CTA_HEADING, "cta_text": CTA_TEXT})
     # Final sanitise: every slide line must be complete and QA-clean.
     # Lines that cannot be cleaned are dropped/replaced, never shown
     # truncated; QA below still blocks anything that slips through.
@@ -1179,7 +1195,9 @@ def slide_text_dump(content):
         if s.get("documents"):
             lines.append("DOCUMENTS: " + ", ".join(s["documents"]))
         if s["type"] == "cta":
-            lines.append(f"CTA: comment {s['keyword'].lower()} for the article link")
+            lines.append(f"CTA: {s.get('cta_eyebrow', CTA_EYEBROW)} / "
+                         f"comment {s['keyword'].upper()} / "
+                         f"{s.get('cta_text', CTA_TEXT)}")
             lines.append("PATH: insurab.com" + s.get("path", ""))
     return "\n".join(lines)
 
@@ -1206,6 +1224,15 @@ def validate_content(content):
             issues.append(f"slide 1: blob/sticker text overflow: {big!r}")
     if content.get("keyword", "").lower() in GENERIC_KW:
         issues.append(f"generic keyword: {content.get('keyword')!r}")
+    if content.get("keyword", "") != content.get("keyword", "").upper():
+        issues.append(f"keyword not uppercase: {content.get('keyword')!r}")
+    _cta = next((x for x in slides if x.get("type") == "cta"), {})
+    if _cta:
+        if _cta.get("keyword", "").lower() in GENERIC_KW:
+            issues.append(f"generic CTA keyword: {_cta.get('keyword')!r}")
+        if (_cta.get("cta_eyebrow"), _cta.get("cta_heading"),
+                _cta.get("cta_text")) != (CTA_EYEBROW, CTA_HEADING, CTA_TEXT):
+            issues.append(f"CTA wording not professional: {_cta!r}")
     for idx, minimum in ((1, 2), (2, 2), (3, 1)):
         if len(slides) > idx and len(slides[idx].get("rows", [])) < minimum:
             issues.append(f"slide {idx + 1}: only "
@@ -1231,6 +1258,9 @@ def validate_content(content):
             texts.append(("document chip", d))
         if s["type"] == "cta":
             texts += [("keyword", s.get("keyword", "")),
+                      ("cta eyebrow", s.get("cta_eyebrow", "")),
+                      ("cta heading", s.get("cta_heading", "")),
+                      ("cta text", s.get("cta_text", "")),
                       ("path", "insurab.com" + s.get("path", ""))]
         for r in s.get("rows", []):
             texts.append((f"row {r.get('n')} heading",
@@ -1244,6 +1274,10 @@ def validate_content(content):
         for where, t in texts:
             if t and FILLER.search(t):
                 issues.append(f"slide {i} {where}: filler card: {t!r}")
+            if t and re.search(r"\barticles?\b", t, re.I):
+                issues.append(f"slide {i} {where}: article word: {t!r}")
+            if t and re.search(r"comment this|i.ll dm|dm you", t, re.I):
+                issues.append(f"slide {i} {where}: unprofessional CTA: {t!r}")
             if t and validate_line(t, 110):
                 issues.append(f"slide {i} {where}: "
                               f"{validate_line(t, 110)}: {t!r}")
@@ -1268,6 +1302,8 @@ def qa_checklist(content, f=None):
         for line in caption(f, content["keyword"]).splitlines():
             if line.strip() and validate_line(line, 220):
                 _issues.append(f"caption: {validate_line(line, 220)}: {line!r}")
+            if re.search(r"\barticles?\b|comment this|i.ll dm", line, re.I):
+                _issues.append(f"caption: article/unprofessional CTA: {line!r}")
     add("no truncated/duplicated/hedged lines",
         not _issues, "; ".join(_issues))
     tags = [s.get("tag", "") for s in slides]
@@ -1294,8 +1330,29 @@ def qa_checklist(content, f=None):
             f"{_hook} / {content['keyword']}")
     add("specific keyword (not country/common)",
         content["keyword"].lower() not in GENERIC_KW, content["keyword"])
-    add("CTA shows exact article path",
+    add("CTA shows exact guide path",
         bool(content.get("path")) and content["path"] != "/", content.get("path", ""))
+    _cta_src = ""
+    for _name in ("render_visual.py", "render_carousel2.py"):
+        try:
+            _cta_src += open(os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), _name)).read()
+        except Exception:
+            pass
+    _cta_slide = slides[4] if len(slides) > 4 else {}
+    add("v23 professional CTA both styles (get the link / comment KEYWORD / full guide link, no article/dm/generic FREE)",
+        _cta_src.count("get the link") >= 2
+        and _cta_src.count("We will send you the full guide link.") >= 2
+        and "comment this" not in _cta_src.lower()
+        and "dm you the link" not in _cta_src.lower()
+        and "link to the article" not in _cta_src.lower()
+        and _cta_slide.get("cta_eyebrow") == CTA_EYEBROW
+        and _cta_slide.get("cta_heading") == CTA_HEADING
+        and _cta_slide.get("cta_text") == CTA_TEXT
+        and content["keyword"].lower() not in GENERIC_KW
+        and content["keyword"] == content["keyword"].upper()
+        and not re.search(r"\barticles?\b", dump, re.I),
+        f"{content['keyword']} / {_cta_slide.get('cta_text', '')}")
     add("save prompt on dates slide", bool(slides[3].get("save")))
     add("documents real chips or section omitted",
         all(_is_real_doc_chip(d) for d in slides[2].get("documents", []))
@@ -1446,7 +1503,7 @@ def qa_checklist(content, f=None):
         "interior|indoors" in css_src and "steamship|ferry" in css_src)
     add("v15 pixabay relevance (no generic building/skyline, person/landmark)",
         "_photo_reject_reason" in css_src
-        and "generic building/skyline/city, destination not named" in css_src
+        and "generic building/campus/skyline/scenery, named" in css_src
         and "_person_good" in css_src
         and "falling through to" in css_src
         and "pixabay rejected:" in css_src)
@@ -1565,6 +1622,8 @@ def caption(f, keyword):
                     or clean_slide_line(f.get("What it covers", ""), 120))
     if sentence and not sentence.endswith("."):
         sentence += "."
+    sentence = re.sub(r"\barticles\b", "guides", sentence, flags=re.I)
+    sentence = re.sub(r"\barticle\b", "guide", sentence, flags=re.I)
     country = country_of(f).replace(" ", "")
     if is_course_list(f):
         tags = ["#FreeCourses", "#AICourses", "#FreeCertificates",
@@ -1585,7 +1644,7 @@ def caption(f, keyword):
     if _credits:
         credit = "\nPhotos: " + "; ".join(dict.fromkeys(_credits))
     return (f"{hook}\n{sentence}\n"
-            f"Comment {keyword} and I'll send you the link. 📩{credit}\n\n" + " ".join(tags[:5]))
+            f"Comment {keyword.upper()}. {CTA_TEXT} 📩{credit}\n\n" + " ".join(tags[:5]))
 
 def render_carousel(f, outdir="out", style="carousel"):
     import subprocess

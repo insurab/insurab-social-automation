@@ -1476,17 +1476,17 @@ def dates_slide(s, i, n, deadline, variant, photo=None, side="right"):
 
 
 def cta_slide(s, i, n, photo, variant, side="right"):
-    kw = clean(s.get("keyword", "INSURAB")).lower()
+    kw = clean(s.get("keyword", "INSURAB")).upper()
     path = clean(s.get("path", ""))
     img = (f'<img class="photo cta-photo'
            f'{" photo-left" if side == "left" else ""}" '
            f'src="{file_url(photo)}">') if photo else ""
     kw_size = 64 if len(kw) > 9 else 78 if len(kw) > 7 else 92
     inner = f"""{head(i, n, variant, "")}
-<div class="eyebrow">want the link?</div>
-<div class="big">comment<br>this word</div>
+<div class="eyebrow">{esc(clean(s.get("cta_eyebrow", "get the link")))}</div>
+<div class="big">{esc(clean(s.get("cta_heading", "comment")))}</div>
 <div class="kw" style="font-size:{kw_size}px">&ldquo;{esc(kw)}&rdquo;</div>
-<p>i&rsquo;ll dm you the link to the article.</p>
+<p>We will send you the full guide link.</p>
 <div class="path">insurab.com{esc(path)}</div>
 {foot("insurab.com", i, n)}"""
     return (f'<section class="slide hero cta side-{side} v{variant}">'
