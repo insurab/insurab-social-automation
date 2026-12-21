@@ -70,7 +70,7 @@ body{background:#ddd}
   border-radius:8px;pointer-events:none;z-index:6}
 .hero{display:grid;grid-template-columns:252px minmax(0,1fr) 204px;gap:22px;
   align-items:center;margin-top:12px}
-.logo-icon{width:180px;height:180px;display:block;justify-self:end;
+.logo-icon{width:120px;height:120px;display:block;justify-self:end;
   border-radius:38px;background:none}
 .tag{display:flex;align-items:center;gap:16px}
 .tag-tile{width:76px;height:76px;flex:0 0 76px;background:#fff;

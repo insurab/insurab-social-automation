@@ -1834,7 +1834,7 @@ def qa_checklist_table(content, f=None):
         and "insurab-icon.png" in src and "insurab-logo.png" not in src
         and "insurab-logo-white.png" not in src
         and 'class="logo-icon"' in src and "stat-badge" not in src
-        and ".logo-icon{width:180px;height:180px" in src.replace(" ", "")
+        and ".logo-icon{width:120px;height:120px" in src.replace(" ", "")
         and src.find('class="tag"') < src.find('class="org-card"')
         < src.find('class="logo-icon"')
         and "background:none" in src.replace(" ", "")
