@@ -483,7 +483,7 @@ def inquiry_date(f):
 
 MONEY_LABEL = re.compile(r"allowance|stipend|scholarship|subsidy|salary|"
                          r"grant|funding|payment", re.I)
-HAS_NUMBER = re.compile(r"[€$£¥]\s?[\d,]+|\b(?:JPY|KRW|USD|EUR|GBP|AED|QAR|"
+HAS_NUMBER = re.compile(r"[€$£¥]\s?[\d,]+|\b(?:CNY|RMB|HUF|JPY|KRW|USD|EUR|GBP|AED|QAR|"
                         r"SAR)\s?[\d,]+|\b[\d,]{3,}\b|\bfree\b|\bwaiv", re.I)
 
 def make_rows(items, limit=4, tags=None, skip_labels=(), funding=False, require_desc=False):
@@ -526,9 +526,14 @@ def make_rows(items, limit=4, tags=None, skip_labels=(), funding=False, require_
         if require_desc and rest and not desc:
             continue
         if funding and MONEY_LABEL.search(label):
-            amounts = re.findall(r"(?:JPY|KRW|USD|EUR|GBP)\s?[\d,]+|[€$£¥]\s?[\d,]+", item)
+            amounts = re.findall(r"(?:CNY|RMB|HUF|JPY|KRW|USD|EUR|GBP)\s?[\d,]+|[€$£¥]\s?[\d,]+", item)
             if len(amounts) >= 2 and re.search(r"region|depending|if your university", item, re.I):
                 desc = f"{amounts[0]} to {amounts[-1].split()[-1]} depending on your home region."
+            elif len(amounts) >= 2 and "senior" in item.lower():
+                desc = (f"{amounts[0]} a month, or {amounts[-1]} for "
+                        f"Senior Scholars and Doctoral students.")
+            elif amounts and not HAS_NUMBER.search(desc):
+                desc = f"{amounts[0]} a month." if "month" in item.lower() else f"{amounts[0]}."
         seen.add(label.lower())
         row = {"n": f"{len(rows)+1:02d}", "b": esc(label), "s": esc(desc)}
         if tags:
@@ -819,6 +824,17 @@ def _deadline_date(f):
 def fmt_date(s):
     """One date format everywhere: 25 Dec 2026 (+ full time/timezone)."""
     t = re.sub(r"\s+", " ", s or "").strip()
+    t = re.sub(r"(\d{1,2})\s+to\s+(\d{1,2})\s+("
+               r"January|February|March|April|May|June|July|August|"
+               r"September|October|November|December)\s+(20\d{2})",
+               lambda m: f"{int(m.group(1))}–{int(m.group(2))} "
+                         f"{m.group(3)[:3].title()} {m.group(4)}", t, flags=re.I)
+    t = re.sub(r"\b(January|February|March|April|May|June|July|August|"
+               r"September|October|November|December)\s+to\s+"
+               r"(January|February|March|April|May|June|July|August|"
+               r"September|October|November|December)\s+(20\d{2})\b",
+               lambda m: f"{m.group(1)[:3].title()}–{m.group(2)[:3].title()} "
+                         f"{m.group(3)}", t, flags=re.I)
     def rep(m):
         return f"{int(m.group(1))} {m.group(2)[:3].title()} {m.group(3)}"
     t = re.sub(r"(\d{1,2})\s+(January|February|March|April|May|June|July|"
@@ -844,11 +860,56 @@ def deadline_display(f):
         m = re.search(r"expected in (" + "|".join(MONTHS) + r")\s+(20\d{2})",
                       f.get("Status", "") + " " + f.get("Intro", ""), re.I)
         return f"EXPECTED {m.group(1)[:3].upper()} {m.group(2)}" if m else "NOT ANNOUNCED"
-    return fmt_date(re.split(r",|\(", f.get("Deadline", ""))[0]) or "OPEN NOW"
+    # Cover blob: first (candidate) date only. A long summary like
+    # "28 January 2027 for candidates. National Commissions nominate
+    # by 15 February 2027..." overflowed the blob; the nomination
+    # date belongs on the dates slide + caption, not the cover.
+    dl = _deadline_date(f)
+    if dl:
+        return dl.strftime("%d %b %Y").lstrip("0")
+    return fmt_date(re.split(r",|\(|\.", f.get("Deadline", ""))[0])[:20].strip() or "OPEN NOW"
+
+def nomination_date(f):
+    """Separate nomination deadline (e.g. UNESCO: candidates
+    28 Jan 2027, National Commissions nominate 15 Feb 2027)."""
+    text = f.get("Deadline", "")
+    m = re.search(r"nominat[^.]*?by\s+(\d{1,2})\s+(" + "|".join(MONTHS) +
+                  r")\s+(20\d{2})", text, re.I)
+    if not m:
+        for label, value in f.get("Dates", []):
+            blob = f"{label} {value}"
+            if "nominat" in blob.lower():
+                m = re.search(r"(\d{1,2})\s+(" + "|".join(MONTHS) +
+                              r")\s+(20\d{2})", blob, re.I)
+                if m:
+                    break
+    if not m:
+        return None
+    from datetime import date
+    try:
+        d = date(int(m.group(3)), MONTHS[m.group(2).lower()], int(m.group(1)))
+    except ValueError:
+        return None
+    return d if d != _deadline_date(f) else None
 
 def _money_fact(f):
     blob = " ".join([f.get("TitleTail", ""), f.get("What it covers", ""),
                      f.get("Intro", "")] + f.get("Benefits", [])[:2])
+    # Currency-code main allowance first (CNY 3,000/Month): the old
+    # symbol-only search picked UNESCO's US$ 80 pocket allowance
+    # instead of the CNY 3,000 monthly allowance.
+    m = re.search(r"\b(CNY|RMB|HUF|INR|PKR|BDT|LKR|NPR|KES|NGN|ZAR|"
+                  r"PLN|CZK|RON|TRY|IDR|THB|VND|PHP|MYR|SGD|HKD|TWD|"
+                  r"CHF|SEK|NOK|DKK)\s?([\d,]+(?:\.\d+)?)\s*"
+                  r"(?:/|per |a )?(month|week|day|year)\b", blob, re.I)
+    if not m:
+        m = re.search(r"\b(CNY|RMB|HUF)\s?([\d,]+)\b[^.]{0,40}"
+                      r"(monthly|per month|a month|allowance)", blob, re.I)
+        if m:
+            return f"{m.group(1).upper()} {m.group(2)} a month"
+    if m:
+        return f"{m.group(1).upper()} {m.group(2)} a {m.group(3).lower()}"
+    blob = re.sub(r"[^.]*pocket allowance[^.]*", "", blob, flags=re.I)
     m = re.search(r"((?:(?-i:S|A|HK|US|NZ|C))?[€$£¥]\s?[\d,]+(?:\.\d+)?)\s*(?:/|per |a )?(month|week|day|year)\b", blob, re.I)
     if not m:
         m = re.search(r"((?:(?-i:S|A|HK|US|NZ|C))?[€$£¥]\s?[\d,]+(?:\.\d+)?)\s*(monthly|weekly)", blob, re.I)
@@ -1293,15 +1354,37 @@ def build_content(f):
                    "how_first": how_first[0] if how_first else None})
 
     date_rows = []
+    # Normalise Date|Event tables (UNESCO) to (event, date): label
+    # was the date and value the event, so ranking/tagging failed
+    # and the launch date took a row. Candidate deadline first,
+    # nomination deadline second, both in 28 Jan 2027 format.
+    def _norm_date_pair(pair):
+        a, b = pair
+        date_re = (r"^(?:\d{1,2}\s+(?:to\s+\d{1,2}\s+)?(?:" + "|".join(MONTHS) +
+                   r")\s+20\d{2}|(?:" + "|".join(MONTHS) + r")\s+(?:to\s+(?:"
+                   + "|".join(MONTHS) + r")\s+)?20\d{2})\b")
+        if re.match(date_re, a.strip(), re.I) and not re.match(date_re, b.strip(), re.I):
+            # keep time/timezone tail from event text with the date
+            tail = re.search(r"\b(midnight.*|\d{1,2}:\d{2}.*)$", b)
+            event = re.sub(r"\s+(by\s+)?(midnight|\d{1,2}:\d{2}).*$", "", b).strip()
+            when = a.strip() + (f", {tail.group(1).strip()}" if tail else "")
+            return (event, when)
+        return pair
     def date_rank(pair):
         low = pair[0].lower()
-        for i, w in enumerate(("deadline", "programme dates", "program dates",
-                               "inquiries", "notified", "results", "open")):
+        if "deadline" in low and "nominat" not in low:
+            return 0
+        if "nominat" in low:
+            return 1
+        for i, w in enumerate(("programme dates", "program dates",
+                               "inquiries", "notified", "results", "open",
+                               "screen", "select", "award", "start")):
             if w in low:
-                return i
+                return i + 2
         return 9
-    pool = [d for d in f["Dates"]
-            if "self-funded" not in d[0].lower() and "semester" not in d[0].lower()]
+    pool = [_norm_date_pair(d) for d in f["Dates"]
+            if "self-funded" not in d[0].lower() and "semester" not in d[0].lower()
+            and "launch" not in (d[0] + " " + d[1]).lower()]
     chosen = sorted(pool, key=date_rank)[:4]
     chosen = [d for d in pool if d in chosen]  # back to article order
     for event, when in chosen:
@@ -1310,7 +1393,7 @@ def build_content(f):
             continue
         if "programme dates" in low or "program dates" in low:
             event = type_of(f).title()
-        tag = (["t4", "Deadline"] if "deadline" in low else
+        tag = (["t4", "Deadline"] if "deadline" in low or "nominat" in low else
                ["t1", "Open"] if "open" in low else
                ["t2", "Result"] if "result" in low or "decision" in low
                else ["t3", "Note"])
@@ -1326,7 +1409,7 @@ def build_content(f):
                           "s": esc(when_fmt), "note": esc(note), "tag": tag})
     if not date_rows and f.get("Deadline"):
         date_rows = [{"n": "01", "b": "Application deadline",
-                      "s": esc(f["Deadline"]), "tag": ["t4", "Deadline"]}]
+                      "s": esc(deadline_display(f)), "tag": ["t4", "Deadline"]}]
     if is_list_article(f):
         date_rows = list_next  # next real deadlines after slide 2
     slides.append({"type": "dates", "kind": "dates", "tag": "Deadlines",
@@ -2190,6 +2273,23 @@ def qa_checklist(content, f=None):
         and content["keyword"] == content["keyword"].upper()
         and not re.search(r"\barticles?\b", dump, re.I),
         f"{content['keyword']} / {_cta_slide.get('cta_text', '')}")
+    if f and nomination_date(f):
+        _nom = nomination_date(f).strftime("%d %b %Y").lstrip("0")
+        _cand = _deadline_date(f).strftime("%d %b %Y").lstrip("0")
+        _dates_dump = " ".join(html.unescape(r.get("b","")) + " " +
+                               html.unescape(r.get("s",""))
+                               for r in slides[3].get("rows", []))
+        add("nomination date separate on dates slide + caption, "
+            "candidate date only on cover",
+            _nom in _dates_dump and _cand in _dates_dump
+            and html.unescape(slides[0].get("date","")) == _cand
+            and _nom in caption(f, content["keyword"])
+            and "nominat" not in html.unescape(slides[0].get("date","")).lower(),
+            f"cand={_cand} nom={_nom} cover={slides[0].get('date')}")
+    if f and re.search(r"\bCNY\s?[\d,]+", f.get("TitleTail","") + f.get("Intro","")):
+        add("main CNY allowance in hook, not pocket allowance",
+            "CNY" in dump and "US$80" not in (slides[0].get("hook") or {}).get("text",""),
+            (slides[0].get("hook") or {}).get("text",""))
     add("save prompt on dates slide", bool(slides[3].get("save")))
     add("documents real chips or section omitted",
         all(_is_real_doc_chip(d) for d in slides[2].get("documents", []))
@@ -2689,9 +2789,15 @@ def caption(f, keyword):
         if country:
             tags.append(f"#StudyIn{country}")
         tags += ["#InternationalStudents", "#Scholarships"]
-    credit = ""
     credit = ""  # designed graphics only: no photo credit
-    return (f"{hook}\n{sentence}\n"
+    nom = nomination_date(f)
+    nom_line = ""
+    if nom and _deadline_date(f):
+        nom_line = (f"📅 Candidates apply by "
+                    f"{_deadline_date(f).strftime('%d %b %Y').lstrip('0')}. "
+                    f"National Commissions nominate by "
+                    f"{nom.strftime('%d %b %Y').lstrip('0')}.\n")
+    return (f"{hook}\n{sentence}\n{nom_line}"
             f"Comment {keyword.upper()}. {CTA_TEXT} 📩{credit}\n\n" + " ".join(tags[:5]))
 
 def render_carousel(f, outdir="out", style="carousel"):
