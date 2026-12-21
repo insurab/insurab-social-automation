@@ -10,7 +10,9 @@ from render_visual import (
     ASSETS, blob_html, cert_html, clean, confetti_html, decor_for,
     designed_graphic_html, esc, eyebrow_html, flag_html,
     file_url, foot, foot_left_for, graphic_kind_for, graphic_side_for,
-    head, highlight_for, mini_graphic_html, row_icon, scribble_svg,
+    apply_palette_to_section, balanced_hook_html, head, highlight_for,
+    hook_font_size, palette_for, slide_accents,
+    hook_plain_lines, mini_graphic_html, row_icon, scribble_svg,
     sticker_html)
 
 WARM = "#f2ece0"          # warm off-white, every slide (no navy slide)
@@ -22,7 +24,7 @@ CSS = """
 @font-face{font-family:SerifIt;src:url(__FONTS__/NotoSerifDisplay-BoldItalic.ttf);font-style:italic}
 *{margin:0;padding:0;box-sizing:border-box;font-family:Inter,sans-serif}
 body{background:#ddd}
-.slide{width:1080px;height:1350px;position:relative;overflow:hidden;display:flex;flex-direction:column;padding:52px 64px 64px;background:#f2ece0;color:#16130e}
+.slide{width:1080px;height:1350px;position:relative;overflow:hidden;display:flex;flex-direction:column;padding:52px 64px 64px;background:#f2ece0;background:var(--slide-bg,#f2ece0);color:#16130e}
 .slide::before{content:"";position:absolute;right:-260px;top:-260px;width:620px;height:620px;border-radius:50%;background:__ACCENT__;opacity:.10}
 .slide.alt::before{right:auto;left:-260px;top:auto;bottom:-300px}
 .head{width:100%;display:flex;justify-content:space-between;align-items:flex-start;z-index:8}
@@ -31,9 +33,10 @@ body{background:#ddd}
 .logo{height:68px;display:block;background:none;filter:drop-shadow(0 2px 10px rgba(242,236,224,.45))}
 .category{max-width:460px;text-align:center;font-size:20px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase;line-height:1.3;border:2px solid currentColor;border-radius:999px;padding:9px 20px;background:rgba(242,236,224,.92);color:#16130e}
 .eyebrow{display:inline-block;align-self:flex-start;margin-top:34px;font-size:21px;font-weight:850;letter-spacing:2.2px;text-transform:uppercase;border:2px solid #16130e;border-radius:999px;padding:10px 22px;background:rgba(255,255,255,.55);z-index:3}
-h1{font-size:118px;line-height:.98;font-weight:900;letter-spacing:-3.5px;text-transform:lowercase;margin-top:30px;z-index:3;max-width:952px}
-h1.hook-long{font-size:102px}
-h1.hook-xlong{font-size:88px;letter-spacing:-2.5px}
+h1{font-size:var(--hook-size,118px);line-height:.98;font-weight:900;letter-spacing:-3.5px;text-transform:lowercase;margin-top:30px;z-index:3;max-width:952px}
+h1 .hook-line{display:block;white-space:nowrap}
+h1.hook-long{letter-spacing:-3px}
+h1.hook-xlong{letter-spacing:-2.5px}
 h1 .serif,h2 .serif{font-family:SerifIt,serif;font-style:italic;font-weight:700;color:__ACCENT__;letter-spacing:-1px}
 h1 .mark{background:__HL__;border-radius:18px;padding:0 14px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .sub{font-size:40px;line-height:1.32;font-weight:600;color:#2a251c;margin-top:30px;max-width:760px;z-index:3}
@@ -48,10 +51,10 @@ h2{max-width:720px;font-size:92px;line-height:1;font-weight:900;letter-spacing:-
 .rows{margin-top:36px;z-index:3;display:flex;flex-direction:column;gap:22px}
 .row{position:relative;display:flex;gap:28px;align-items:flex-start;padding:30px 36px;border:2px solid rgba(22,19,14,.08);border-left:14px solid __ACCENT__;border-radius:32px;box-shadow:0 16px 34px rgba(22,19,14,.09);overflow:hidden}
 
-.row.tint0{background:#fff6e6}
-.row.tint1{background:#eef5ee}
-.row.tint2{background:#eef3fb}
-.row.tint3{background:#fbf0ee}
+.row.tint0{background:var(--tint0,#fff6e6)}
+.row.tint1{background:var(--tint1,#eef5ee)}
+.row.tint2{background:var(--tint2,#eef3fb)}
+.row.tint3{background:var(--tint3,#fbf0ee)}
 .row .n{flex-shrink:0;width:74px;height:74px;border-radius:50%;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:19px;font-weight:850;line-height:1.05}
 .row .n .ricon{width:30px;height:30px}
 .row .watermark{display:none}
@@ -65,7 +68,7 @@ h2{max-width:720px;font-size:92px;line-height:1;font-weight:900;letter-spacing:-
 .date-row .dlabel{font-size:22px;font-weight:850;letter-spacing:2.2px;text-transform:uppercase;color:__ACCENT__}
 .date-row .when{font-size:46px;font-weight:800;line-height:1.18;color:#16130e;margin-top:8px}
 .date-row .dnote{font-size:28px;font-weight:600;color:#5a5344;margin-top:6px}
-.date-row.hot{background:rgba(255,210,63,.22)}
+.date-row.hot{background:var(--tint3,#fff6e6)}
 .saveprompt{margin-top:30px;font-size:34px;font-weight:800;z-index:3}
 .sticker{width:220px;height:220px;border-radius:50%;background:__ACCENT__;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;transform:rotate(-7deg);z-index:4;padding:24px;box-shadow:0 18px 40px rgba(22,19,14,.18)}
 .sticker b{font-weight:900;line-height:1}
@@ -96,9 +99,7 @@ h2{max-width:720px;font-size:92px;line-height:1;font-weight:900;letter-spacing:-
 .foot .dots i{width:13px;height:13px;border-radius:50%;background:rgba(22,19,14,.28);display:block}
 .foot .dots i.on{width:38px;border-radius:999px;background:__ACCENT__}
 .foot .count{display:flex;gap:14px;align-items:center}
-.compact h1{font-size:96px}
-.compact h1.hook-long{font-size:86px}
-.compact h1.hook-xlong{font-size:76px}
+.compact h1{font-size:min(96px,var(--hook-size,118px))}
 .compact h2{font-size:78px}
 .compact .row{padding:20px 34px}
 .compact .rtext h3{font-size:42px}
@@ -127,26 +128,17 @@ h2{max-width:720px;font-size:92px;line-height:1;font-weight:900;letter-spacing:-
 
 
 def _accent_for(content, url, title):
-    """Colour rotates per post, offset from /carousel so the two
-    styles do not land on the same palette for the same article."""
-    seed = int(hashlib.sha256(((url or title) + "|carousel2").encode())
-               .hexdigest(), 16)
-    warm = ["#2f5d50", "#96404f", "#b34724", "#0e4a55", "#8a5a18"]
-    theme = content.get("theme") or "#1c3f94"
-    return ([theme] + warm)[seed % 6]
+    """v27 palette accent, offset from /carousel for same article."""
+    return palette_for(url, title, "carousel2")["accent"]
 
 
 def _hook_html(content):
-    """Giant lowercase hook; [[word]] = italic serif accent (gold
-    marker only when the accent is a money/number fact)."""
+    """Giant lowercase hook in three balanced lines; [[word]] =
+    italic serif accent (gold marker only for money/number facts)."""
     hook = content["slides"][0]
     eng = hook.get("hook") or {}
     text = clean(eng.get("text") or hook.get("pill", "study abroad")).lower()
-    def rep(m):
-        inner = m.group(1)
-        cls = "mark" if re.search(r"[€$£¥\d]", inner) else "serif"
-        return f'<span class="{cls}">{esc(inner)}</span>'
-    return re.sub(r"\[\[(.+?)\]\]", rep, esc(text)) if "[[" in text else esc(text)
+    return balanced_hook_html(text, mark_numeric_only=True)
 
 
 def _decor_html(decor, hook, side, country=""):
@@ -169,6 +161,8 @@ def _decor_html(decor, hook, side, country=""):
 def cover_slide(f, content, i, n, graphic, side, decor, country=""):
     hook = content["slides"][0]
     title = _hook_html(content)
+    hook_text = (hook.get("hook") or {}).get("text") or hook.get("pill", "")
+    lines = hook_plain_lines(hook_text)
     plain_len = len(clean(re.sub(r"<[^>]+>", "", title)))
     h1_class = "hook-xlong" if plain_len > 46 else \
         "hook-long" if plain_len > 34 else ""
@@ -178,7 +172,7 @@ def cover_slide(f, content, i, n, graphic, side, decor, country=""):
     foot_left = foot_left_for(deadline, cover=True)
     inner = f"""{head(i, n, 0, "")}
 {eyebrow_html(hook, country)}
-<h1 class="{h1_class}">{title}</h1>
+<h1 class="{h1_class}" data-hook-lines="{len(lines)}" style="--hook-size:{hook_font_size(hook_text)}px">{title}</h1>
 <div class="sub">{esc(clean(hook.get("sub", "")))}</div>{scribble_svg()}{warning}
 {_decor_html(decor, hook, side, country)}
 {foot(foot_left, i, n)}"""
@@ -296,6 +290,16 @@ OVERLAP_JS = """() => {
           bad.push(`slide${i+1}:blob-text-overflow`);
       });
     });
+    const h1 = sl.querySelector('h1');
+    if (h1) {
+      const lines = h1.querySelectorAll('.hook-line');
+      if (lines.length !== Number(h1.dataset.hookLines || 3))
+        bad.push(`slide${i+1}:hook-line-count`);
+      lines.forEach(line => {
+        if (line.scrollWidth > line.clientWidth + 4)
+          bad.push(`slide${i+1}:hook-line-overflow`);
+      });
+    }
     const sr = sl.getBoundingClientRect();
     sl.querySelectorAll('.foot,.docs,.chips').forEach(el => {
       const r = el.getBoundingClientRect();
@@ -308,8 +312,13 @@ OVERLAP_JS = """() => {
 
 def render_carousel2(f, content, outdir, country="", url=""):
     os.makedirs(outdir, exist_ok=True)
-    accent = _accent_for(content, url, f.get("Title", ""))
-    hl = highlight_for(accent)
+    palette = palette_for(url or f.get("ArticleUrl", ""), f.get("Title", ""), "carousel2")
+    accent = palette["accent"]
+    hl = palette["highlight"]
+    f["_palette"] = palette["name"]
+    f["_palette_data"] = palette
+    f["_slide_accents"] = slide_accents(palette)
+    f["_slide_bgs"] = list(palette["bgs"])
     side = graphic_side_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
     decor = decor_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
     f["_decor"] = decor
@@ -323,7 +332,7 @@ def render_carousel2(f, content, outdir, country="", url=""):
     f["_variant"] = 0
     cover_graphic = designed_graphic_html(kind, side, country)
     cta_graphic = designed_graphic_html(kind, cta_side, country, cta=True, label="GET THE LINK")
-    print(f"carousel2 v24 designed-graphic={kind} decor={decor} accent={accent} highlight={hl} graphic_side={side} cta_side={cta_side} people_photos=none")
+    print(f"carousel2 v27 palette={palette['name']} slide_accents={slide_accents(palette)} designed-graphic={kind} decor={decor} accent={accent} highlight={hl} graphic_side={side} cta_side={cta_side} people_photos=none")
     slides = content["slides"]
     n = len(slides)
     deadline = clean(slides[0].get("date", ""))
@@ -343,8 +352,9 @@ def render_carousel2(f, content, outdir, country="", url=""):
             sections.append(rows_slide(s, i, n, deadline,
                                        mini=mini_graphic_html(kind, ctx, country)))
     css = (CSS.replace("__FONTS__", file_url(os.path.join(ASSETS, "fonts")))
-              .replace("__HL__", hl).replace("__ACCENT__", accent))
-    body_html = "".join(sections).replace("__ACCENT__", accent)
+              .replace("__HL__", "var(--hl)").replace("__ACCENT__", "var(--accent)"))
+    body_html = "".join(apply_palette_to_section(sec, palette, idx)
+                        for idx, sec in enumerate(sections))
     html = (f"<!doctype html><html><head><meta charset='utf-8'>"
             f"<style>{css}</style></head><body>{body_html}</body></html>")
     html_path = os.path.join(outdir, "carousel2.html")

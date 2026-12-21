@@ -68,6 +68,104 @@ def highlight_for(accent_hex):
 
 
 
+# ---------- v27 colour system: inspired, not copied ----------
+# Every opportunity gets a deterministic curated palette. Cream,
+# ink, handle and transparent logo stay consistent; accent and the
+# light slide/card tints vary slightly from slide to slide. All
+# accents are dark enough for white text and for text on cream.
+PALETTES = [
+    {"name":"royal-teal", "accent":"#1c3f94", "accent2":"#0e4a55", "accent3":"#5b2a86", "highlight":"#ffd23f",
+     "bgs":["#f7f1e3","#eef3fb","#eef7f4","#fff6e6","#f3eefb"],
+     "tints":["#fff6e6","#eef3fb","#eef7f4","#f3eefb"]},
+    {"name":"forest-gold", "accent":"#2f5d50", "accent2":"#5d6b2f", "accent3":"#8a5a18", "highlight":"#ffe08a",
+     "bgs":["#f7f1e3","#eef7f0","#f7f3df","#fff6e6","#eef3fb"],
+     "tints":["#eef7f0","#fff6e6","#f7f3df","#eef3fb"]},
+    {"name":"burgundy-rose", "accent":"#7a2e3f", "accent2":"#96404f", "accent3":"#5b2a86", "highlight":"#ffd6a5",
+     "bgs":["#f7f1e3","#fbf0ee","#f7eef3","#fff6e6","#f3eefb"],
+     "tints":["#fbf0ee","#fff6e6","#f7eef3","#f3eefb"]},
+    {"name":"burnt-orange", "accent":"#9a3d16", "accent2":"#b34724", "accent3":"#8a5a18", "highlight":"#ffe08a",
+     "bgs":["#f7f1e3","#fff1e6","#fff6e6","#f7f3df","#eef7f4"],
+     "tints":["#fff1e6","#fff6e6","#f7f3df","#eef7f4"]},
+    {"name":"deep-teal", "accent":"#0e4a55", "accent2":"#14666b", "accent3":"#1c3f94", "highlight":"#bfe8dd",
+     "bgs":["#f7f1e3","#e9f5f3","#eef3fb","#fff6e6","#eef7f0"],
+     "tints":["#e9f5f3","#eef3fb","#fff6e6","#eef7f0"]},
+    {"name":"plum-blue", "accent":"#5b2a86", "accent2":"#7a2e5f", "accent3":"#1c3f94", "highlight":"#e3d4ff",
+     "bgs":["#f7f1e3","#f3eefb","#f7eef3","#eef3fb","#fff6e6"],
+     "tints":["#f3eefb","#f7eef3","#eef3fb","#fff6e6"]},
+    {"name":"navy-coral", "accent":"#16324f", "accent2":"#9a3d16", "accent3":"#0e4a55", "highlight":"#ffd6a5",
+     "bgs":["#f7f1e3","#eef3fb","#fff1e6","#e9f5f3","#fff6e6"],
+     "tints":["#eef3fb","#fff1e6","#e9f5f3","#fff6e6"]},
+    {"name":"olive-burgundy", "accent":"#556b2f", "accent2":"#7a2e3f", "accent3":"#8a5a18", "highlight":"#ffe08a",
+     "bgs":["#f7f1e3","#f2f5e6","#fbf0ee","#fff6e6","#f7f3df"],
+     "tints":["#f2f5e6","#fbf0ee","#fff6e6","#f7f3df"]},
+    {"name":"indigo-mint", "accent":"#2b2a7a", "accent2":"#14666b", "accent3":"#5b2a86", "highlight":"#bfe8dd",
+     "bgs":["#f7f1e3","#eeeefb","#e9f5f3","#f3eefb","#fff6e6"],
+     "tints":["#eeeefb","#e9f5f3","#f3eefb","#fff6e6"]},
+    {"name":"maroon-teal", "accent":"#6e2434", "accent2":"#0e4a55", "accent3":"#9a3d16", "highlight":"#ffd6a5",
+     "bgs":["#f7f1e3","#fbf0ee","#e9f5f3","#fff1e6","#fff6e6"],
+     "tints":["#fbf0ee","#e9f5f3","#fff1e6","#fff6e6"]},
+    {"name":"blue-green", "accent":"#14532d", "accent2":"#1c3f94", "accent3":"#14666b", "highlight":"#d9f99d",
+     "bgs":["#f7f1e3","#eef7f0","#eef3fb","#e9f5f3","#fff6e6"],
+     "tints":["#eef7f0","#eef3fb","#e9f5f3","#fff6e6"]},
+    {"name":"cocoa-blue", "accent":"#6b3a1f", "accent2":"#16324f", "accent3":"#7a2e3f", "highlight":"#ffe08a",
+     "bgs":["#f7f1e3","#f7efe6","#eef3fb","#fbf0ee","#fff6e6"],
+     "tints":["#f7efe6","#eef3fb","#fbf0ee","#fff6e6"]},
+]
+
+def _rgb(hex_color):
+    h = hex_color.lstrip("#")
+    return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
+
+def _luminance(hex_color):
+    vals = []
+    for c in _rgb(hex_color):
+        vals.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * vals[0] + 0.7152 * vals[1] + 0.0722 * vals[2]
+
+def contrast_ratio(a, b):
+    la, lb = _luminance(a), _luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+def palette_for(url="", title="", style="carousel"):
+    """New curated palette per opportunity; style offset keeps the
+    two carousel styles from always matching on the same article."""
+    key = ((url or title or "insurab").strip().lower()
+           + "|palette-v27|" + (style or "carousel"))
+    seed = int(hashlib.sha256(key.encode()).hexdigest(), 16)
+    return PALETTES[seed % len(PALETTES)]
+
+def slide_accents(palette):
+    """Cover, benefits, eligibility, dates, CTA accent rotation."""
+    return [palette["accent"], palette["accent2"], palette["accent3"],
+            palette["accent2"], palette["accent3"]]
+
+def slide_palette_vars(palette, index):
+    """CSS variables for one slide (0-based). Background and card
+    tints rotate every slide while the base stays cream/light."""
+    accents = slide_accents(palette)
+    accent = accents[index % len(accents)]
+    bg = palette["bgs"][index % len(palette["bgs"])]
+    tints = [palette["tints"][(index + k) % len(palette["tints"])]
+             for k in range(4)]
+    return (f"--accent:{accent};--accent2:{palette['accent2']};"
+            f"--accent3:{palette['accent3']};--hl:{palette['highlight']};"
+            f"--slide-bg:{bg};--tint0:{tints[0]};--tint1:{tints[1]};"
+            f"--tint2:{tints[2]};--tint3:{tints[3]}")
+
+def apply_palette_to_section(section, palette, index):
+    """Inject per-slide variables and resolve graphic placeholders
+    with that slide's accent/highlight."""
+    accent = slide_accents(palette)[index % 5]
+    section = section.replace("__ACCENT__", accent)
+    section = section.replace("__HL__", palette["highlight"])
+    section = section.replace("#ffd23f", palette["highlight"])
+    style = slide_palette_vars(palette, index)
+    return re.sub(r'<section class="([^"]+)"',
+                  lambda m: f'<section class="{m.group(1)}" style="{style}"',
+                  section, count=1)
+
+
 # ---------- v24 designed graphics only (no people/photos) ----------
 def _is_course_article(f):
     title=(f.get("Title","") or "").lower()
@@ -245,7 +343,7 @@ CSS = """
 @font-face{font-family:SerifIt;src:url(__FONTS__/NotoSerifDisplay-BoldItalic.ttf);font-style:italic}
 *{margin:0;padding:0;box-sizing:border-box;font-family:Inter,sans-serif}
 body{background:#ddd}
-.slide{width:1080px;height:1350px;position:relative;overflow:hidden;display:flex;flex-direction:column;padding:52px 64px 64px}
+.slide{width:1080px;height:1350px;position:relative;overflow:hidden;display:flex;flex-direction:column;padding:52px 64px 64px;background:#f7f1e3;background:var(--slide-bg,#f7f1e3);color:#16130e}
 .head{width:100%;display:flex;justify-content:space-between;align-items:flex-start;z-index:8}
 .handle{font-weight:800;font-size:28px;letter-spacing:.2px;text-transform:lowercase;z-index:9;padding-top:20px;background:none;text-shadow:0 2px 14px rgba(247,241,227,.55)}
 .v1 .handle{text-shadow:none}
@@ -256,11 +354,13 @@ body{background:#ddd}
 .logo-white{filter:drop-shadow(0 1px 3px rgba(0,0,0,.75)) drop-shadow(0 0 16px rgba(0,0,0,.45))}
 .category{max-width:460px;text-align:center;font-size:20px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase;line-height:1.3;border:2px solid currentColor;border-radius:999px;padding:9px 20px;background:rgba(247,241,227,.92);color:#16130e}
 .eyebrow{margin-top:44px;z-index:8;align-self:flex-start;font-size:20px;font-weight:850;letter-spacing:2.5px;text-transform:uppercase;max-width:820px;line-height:1.35;border:2px solid currentColor;border-radius:999px;padding:10px 22px;background:rgba(247,241,227,.94);color:#16130e}
-h1{margin-top:26px;font-size:118px;line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8;max-width:952px}
+h1{margin-top:26px;font-size:var(--hook-size,118px);line-height:.97;font-weight:900;letter-spacing:-5px;text-transform:lowercase;z-index:8;max-width:952px}
+h1 .hook-line{display:block;white-space:nowrap}
 .serif{font-family:SerifIt,serif;font-style:italic;font-weight:700;letter-spacing:-1px}
 /* yellow appears ONLY here: the single highlighted hook word/number */
 .mark{background:__HL__;border-radius:18px;padding:0 14px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
-h1.hook-long{font-size:104px}h1.hook-xlong{font-size:92px;letter-spacing:-3px}
+h1.hook-long{letter-spacing:-4px}h1.hook-xlong{letter-spacing:-3px}
+.slide.compact h1{font-size:min(96px,var(--hook-size,118px))}
 .sub{margin-top:34px;font-size:40px;font-weight:650;line-height:1.35;max-width:780px;z-index:8}
 .bignum{margin-top:auto;z-index:8;display:flex;align-items:baseline;gap:26px;max-width:570px}
 .bignum.big-long b{font-size:118px;letter-spacing:-5px}
@@ -311,8 +411,8 @@ h2 .serif{color:__ACCENT__}
  padding:28px 38px 28px 52px;box-shadow:0 16px 34px rgba(22,19,14,.09);
  border:2px solid rgba(22,19,14,.07)}
 .row::before{content:"";position:absolute;left:0;top:0;bottom:0;width:14px;background:__ACCENT__}
-.row.tint0{background:#fff6e6}.row.tint1{background:#eef5ee}
-.row.tint2{background:#eef3fb}.row.tint3{background:#fbf0ee}
+.row.tint0{background:var(--tint0,#fff6e6)}.row.tint1{background:var(--tint1,#eef5ee)}
+.row.tint2{background:var(--tint2,#eef3fb)}.row.tint3{background:var(--tint3,#fbf0ee)}
 .row .watermark{display:none}
 .row .rtext{position:relative;z-index:1}
 .row .n{position:relative;z-index:1;flex-shrink:0;width:92px;height:92px;border-radius:50%;
@@ -333,14 +433,14 @@ h2 .serif{color:__ACCENT__}
 .cta.side-right .big,.cta.side-right .kw,.cta.side-right p,.cta.side-right .path{max-width:540px}
 .hero .foot .count{background:rgba(247,241,227,.9);color:#16130e;padding:10px 22px;border-radius:999px}
 /* ---- v0: cream editorial, ruled rows ---- */
-.v0{background:__CREAM__;color:__INK__}
+.v0{background:#f7f1e3;background:var(--slide-bg,#f7f1e3);color:__INK__}
 .v0 .serif,.v0 .foot .arrow{color:__ACCENT__}
 .v0 .bignum b{color:__ACCENT__}
 .v0 .foot{border-top:3px solid rgba(22,19,14,.85)}
 .v0 .row{padding:38px 0;border-top:2px solid rgba(22,19,14,.28)}
 .v0 .row:last-child{border-bottom:2px solid rgba(22,19,14,.28)}
 /* ---- v1: warm solid cover/CTA, white cards ---- */
-.v1{background:#f7f1e3;color:__INK__}
+.v1{background:#f7f1e3;background:var(--slide-bg,#f7f1e3);color:__INK__}
 .v1 .category{color:__INK__}
 .v1 h2 .serif{color:__ACCENT__}.v1 .row .n{color:__ACCENT__}
 .v1 .serif{color:__ACCENT__}
@@ -355,7 +455,7 @@ h2 .serif{color:__ACCENT__}
 .v1 .cta .kw{background:#f7f1e3;color:__ACCENT__;border:4px solid __ACCENT__}
 .v1 .cta .big .serif{color:__ACCENT__}
 /* v1 inner slides cream (solid only cover+CTA, maroon not heavy) */
-.v1.inner-cream{background:#f7f1e3;color:__INK__}
+.v1.inner-cream{background:#f7f1e3;background:var(--slide-bg,#f7f1e3);color:__INK__}
 .v1.inner-cream .category{color:__INK__}
 .v1.inner-cream h2 .serif{color:__ACCENT__}
 .v1.inner-cream .row{background:#fff;box-shadow:0 14px 30px rgba(22,19,14,.08)}
@@ -364,7 +464,7 @@ h2 .serif{color:__ACCENT__}
 .v1.inner-cream .foot{border-top:3px solid rgba(22,19,14,.85)}
 .v1.inner-cream .warning{background:#fff;color:__ACCENT__}
 /* ---- v2: light sage, grid cards (photo right like all variants) ---- */
-.v2{background:#f4f7f0;color:__INK__}
+.v2{background:#f7f1e3;background:var(--slide-bg,#f7f1e3);color:__INK__}
 .v2 .serif,.v2 .foot .arrow{color:__ACCENT__}
 .v2 .bignum b{color:__ACCENT__}
 .v2 .foot{border-top:3px solid __ACCENT__}
@@ -428,8 +528,8 @@ h2 .serif{color:__ACCENT__}
 .confetti .tri{width:0!important;height:0!important;background:transparent!important;border-left:16px solid transparent;border-right:16px solid transparent;border-bottom:28px solid}
 .hero .sub{position:relative;z-index:8}
 /* v17 overrides win over variant whites */
-.slide .row.tint0{background:#fff6e6}.slide .row.tint1{background:#eef5ee}
-.slide .row.tint2{background:#eef3fb}.slide .row.tint3{background:#fbf0ee}
+.slide .row.tint0{background:var(--tint0,#fff6e6)}.slide .row.tint1{background:var(--tint1,#eef5ee)}
+.slide .row.tint2{background:var(--tint2,#eef3fb)}.slide .row.tint3{background:var(--tint3,#fbf0ee)}
 .slide .row .n{background:__ACCENT__;color:#fff}
 .slide .rows.ruled .row{border-bottom:none}
 /* v18: card text never clipped by stripe/icon. Final overrides win
@@ -473,15 +573,112 @@ def foot(left, i=0, n=0):
             f'<span class="count">{count}{mark}</span></div>')
 
 
+def _hook_tokens(text):
+    """Words with [[highlight]] state preserved across line breaks."""
+    tokens = []
+    for marked, chunk in re.findall(r"\[\[(.+?)\]\]|([^\[\]]+)", text or ""):
+        phrase = marked or chunk
+        numeric = bool(re.search(r"[€$£¥\d]", phrase))
+        for word in phrase.split():
+            if tokens and re.fullmatch(r"[.,:;!?]+", word):
+                prev, was_marked, prev_numeric = tokens[-1]
+                tokens[-1] = (prev + word, was_marked, prev_numeric)
+            else:
+                tokens.append((word, bool(marked), numeric))
+    return tokens
+
+
+def _hook_width(text):
+    """Approximate Inter ExtraBold advance width, in ems."""
+    widths = {" ": .27, "i": .27, "l": .27, "j": .27, "f": .36,
+              "t": .36, "r": .36, "m": .84, "w": .82, ".": .30,
+              ",": .30, ":": .32, ";": .32, "-": .36, "'": .25,
+              "€": .62, "$": .58, "£": .58, "¥": .62}
+    return sum(widths.get(ch, .58 if ch.isdigit() else
+                          .68 if ch.isupper() else .52)
+               for ch in text.lower())
+
+
+def hook_lines(text):
+    """Balance a cover hook into three deliberate lines.
+
+    Chooses word breaks by estimated rendered width, with penalties
+    for weak line endings and splitting a [[highlighted phrase]], so
+    hooks do not fall into an awkward browser-chosen two-line wrap.
+    Hooks with fewer than three words keep one word per line.
+    """
+    tokens = _hook_tokens(clean(text).lower())
+    if len(tokens) <= 3:
+        return [[token] for token in tokens]
+    plain = [word for word, _, _ in tokens]
+    total = _hook_width(" ".join(plain))
+    target = total / 3
+    weak_end = {"a", "an", "the", "in", "on", "at", "for", "with",
+                "to", "of", "and", "or", "your"}
+    weak_start = {"a", "an", "the", "and", "or"}
+    best = None
+    for first in range(1, len(tokens) - 1):
+        for second in range(first + 1, len(tokens)):
+            groups = [tokens[:first], tokens[first:second], tokens[second:]]
+            lines = [" ".join(word for word, _, _ in group) for group in groups]
+            widths = [_hook_width(line) for line in lines]
+            score = sum((width - target) ** 2 for width in widths)
+            score += max(0, max(widths) - target) ** 2 * 1.6
+            for group, line in zip(groups, lines):
+                words = [re.sub(r"[^a-z0-9€$£¥]", "", word)
+                         for word, _, _ in group]
+                if words[-1] in weak_end:
+                    score += 1.15
+                if words[0] in weak_start:
+                    score += .65
+                if len(group) == 1 and len(words[0]) <= 3:
+                    score += 1.4
+                if line.endswith((".", ":")):
+                    score -= .35
+            # Keep a highlighted phrase together when balance allows.
+            for cut in (first, second):
+                if tokens[cut - 1][1] and tokens[cut][1]:
+                    score += 2.2
+            if best is None or score < best[0]:
+                best = (score, groups)
+    return best[1]
+
+
+def hook_plain_lines(text):
+    return [" ".join(word for word, _, _ in line) for line in hook_lines(text)]
+
+
+def hook_font_size(text, base=118):
+    """Auto-fit the longest balanced line inside the 952px column."""
+    lines = hook_plain_lines(text)
+    if not lines:
+        return base
+    longest = max(lines, key=_hook_width)
+    # Letter-spacing removes roughly .035em per character at display size.
+    effective = max(1, _hook_width(longest) - .035 * len(longest))
+    return max(72, min(base, int(900 / effective)))
+
+
+def balanced_hook_html(text, mark_numeric_only=False):
+    """Three block lines; [[...]] stays highlighted on its own line."""
+    rendered = []
+    for line in hook_lines(text):
+        parts = []
+        for word, marked, numeric in line:
+            if marked:
+                cls = "mark" if (not mark_numeric_only or numeric) else "serif"
+                parts.append(f'<span class="{cls}">{esc(word)}</span>')
+            else:
+                parts.append(esc(word))
+        rendered.append('<span class="hook-line">' + " ".join(parts) + "</span>")
+    return "".join(rendered)
+
+
 def hook_html(content, country):
     hook = content["slides"][0]
     eng = hook.get("hook") or {}
-    if eng.get("text"):
-        text = esc(eng["text"].lower())
-        text = re.sub(r"\[\[(.+?)\]\]",
-                      r'<span class="mark">\1</span>', text)
-        return text
-    return esc(clean(hook.get("pill", "study abroad")).lower())
+    text = eng.get("text") or clean(hook.get("pill", "study abroad"))
+    return balanced_hook_html(text.lower())
 
 
 def _wrap(variant, inner):
@@ -679,12 +876,14 @@ def cover_slide(f, content, i, n, graphic, country, variant, side="right", decor
     foot_left = foot_left_for(deadline, cover=True)
     warning = (f'<div class="warning">{esc(clean(hook.get("warning","")))}</div>'
                if hook.get("warning") else "")
+    hook_text = (hook.get("hook") or {}).get("text") or hook.get("pill", "")
+    lines = hook_plain_lines(hook_text)
     plain_len = len(clean(re.sub(r"<[^>]+>", "", title)))
     h1_class = "hook-xlong" if plain_len > 46 else \
         "hook-long" if plain_len > 34 else ""
     inner = f"""{head(i, n, variant, "")}
 {eyebrow_html(hook, country)}
-<h1 class="{h1_class}">{title}</h1>
+<h1 class="{h1_class}" data-hook-lines="{len(lines)}" style="--hook-size:{hook_font_size(hook_text)}px">{title}</h1>
 <div class="sub">{esc(sub)}</div>{scribble_svg()}{warning}{decor_html}{bignum}
 {foot(foot_left, i, n)}"""
     return (f'<section class="slide hero side-{side} v{variant}">'
@@ -756,9 +955,9 @@ def rows_slide(s, i, n, deadline, variant, graphic=None, side="right", mini=""):
 
 def dates_slide(s, i, n, deadline, variant, graphic=None, side="right", mini=""):
     body = ""
-    for r in s.get("rows", [])[:4]:
+    for idx, r in enumerate(s.get("rows", [])[:4]):
         hot = "hot" if r.get("tag", ["", ""])[1].lower() == "deadline" else ""
-        body += (f'<div class="row date-row {hot}"><div>'
+        body += (f'<div class="row date-row tint{idx % 4} {hot}"><div>'
                  f'<div class="dlabel">{esc(clean(r.get("b", "")))}</div>'
                  f'<div class="when">{esc(clean(r.get("s", "")))}</div>'
                  + (f'<div class="dnote">{esc(clean(r["note"]))}</div>'
@@ -795,14 +994,15 @@ def cta_slide(s, i, n, graphic, variant, side="right"):
 def render_visual_carousel(f, content, outdir, country="", url=""):
     os.makedirs(outdir, exist_ok=True)
     variant = variant_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
-    # palette rotates warm/light too, not every post navy:
-    # v0 cream + country accent, v1 warm solid, v2 light sage
-    warm = ["#b34724", "#8a5a18", "#96404f", "#5d6b2f"]
-    seed = int(hashlib.sha256((url or f.get("Title", "")).encode())
-               .hexdigest(), 16)
-    accent = (content.get("theme") or "#1c3f94") if variant == 0 else \
-        warm[seed % len(warm)] if variant == 1 else "#2f5d50"
-    hl = highlight_for(accent)
+    # v27: new curated palette per opportunity; slight variation
+    # on every slide, cream/handle/logo brand stays consistent.
+    palette = palette_for(url or f.get("ArticleUrl", ""), f.get("Title", ""), "carousel")
+    accent = palette["accent"]
+    hl = palette["highlight"]
+    f["_palette"] = palette["name"]
+    f["_palette_data"] = palette
+    f["_slide_accents"] = slide_accents(palette)
+    f["_slide_bgs"] = list(palette["bgs"])
     side = graphic_side_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
     decor = decor_for(url or f.get("ArticleUrl", ""), f.get("Title", ""))
     f["_decor"] = decor
@@ -816,7 +1016,7 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
     f["_variant"] = variant
     cover_graphic = designed_graphic_html(kind, side, country)
     cta_graphic = designed_graphic_html(kind, cta_side, country, cta=True, label="GET THE LINK")
-    print(f"carousel v24 designed-graphic={kind} decor={decor} variant={variant} accent={accent} highlight={hl} graphic_side={side} cta_side={cta_side} people_photos=none")
+    print(f"carousel v27 palette={palette['name']} slide_accents={slide_accents(palette)} designed-graphic={kind} decor={decor} variant={variant} accent={accent} highlight={hl} graphic_side={side} cta_side={cta_side} people_photos=none")
     slides = content["slides"]
     n = len(slides)
     deadline = clean(slides[0].get("date", ""))
@@ -836,8 +1036,9 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
                                        mini=mini_graphic_html(kind, ctx, country)))
     css = (CSS.replace("__FONTS__", file_url(os.path.join(ASSETS, "fonts")))
               .replace("__CREAM__", CREAM).replace("__INK__", INK)
-              .replace("__HL__", hl).replace("__ACCENT__", accent))
-    body_html = "".join(sections).replace("__ACCENT__", accent)
+              .replace("__HL__", "var(--hl)").replace("__ACCENT__", "var(--accent)"))
+    body_html = "".join(apply_palette_to_section(sec, palette, idx)
+                        for idx, sec in enumerate(sections))
     html = (f"<!doctype html><html><head><meta charset='utf-8'>"
             f"<style>{css}</style></head><body>{body_html}</body></html>")
     html_path = os.path.join(outdir, "carousel-v16.html")
@@ -906,6 +1107,16 @@ def render_visual_carousel(f, content, outdir, country="", url=""):
                   bad.push(`slide${i+1}:blob-text-overflow`);
               });
             });
+            const h1 = sl.querySelector('h1');
+            if (h1) {
+              const lines = h1.querySelectorAll('.hook-line');
+              if (lines.length !== Number(h1.dataset.hookLines || 3))
+                bad.push(`slide${i+1}:hook-line-count`);
+              lines.forEach(line => {
+                if (line.scrollWidth > line.clientWidth + 4)
+                  bad.push(`slide${i+1}:hook-line-overflow`);
+              });
+            }
             const sr = sl.getBoundingClientRect();
             sl.querySelectorAll('.foot,.docs,.chips').forEach(el => {
               const r = el.getBoundingClientRect();

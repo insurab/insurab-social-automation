@@ -1521,6 +1521,86 @@ def qa_checklist(content, f=None):
         and 'variant = "cta" if cta else "cover"' in css_src
         and "designed_graphic_html(kind, cta_side, country, cta=True" in css_src
         and "designed_graphic_html(kind, cta_side, country, cta=True" in c2_all_src)
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from render_visual import hook_font_size, hook_plain_lines
+        _hook_lines = hook_plain_lines(hook)
+        _hook_words = len(hook.replace("[[", "").replace("]]", "").split())
+        _hook_ok = (len(_hook_lines) == min(3, _hook_words)
+                    and all(_hook_lines)
+                    and " ".join(_hook_lines) == " ".join(
+                        hook.replace("[[", "").replace("]]", "").lower().split())
+                    and 72 <= hook_font_size(hook) <= 118)
+    except Exception:
+        _hook_lines, _hook_ok = [], False
+    add("v26 hook balanced 3 lines, auto-fit, highlight preserved (both styles)",
+        _hook_ok
+        and "def hook_lines" in css_src
+        and "def balanced_hook_html" in css_src
+        and "balanced_hook_html(text.lower())" in css_src
+        and "balanced_hook_html(text, mark_numeric_only=True)" in c2_all_src
+        and "h1 .hook-line{display:block;white-space:nowrap}" in css_src
+        and "h1 .hook-line{display:block;white-space:nowrap}" in c2_all_src
+        and "--hook-size:{hook_font_size(hook_text)}px" in css_src
+        and "--hook-size:{hook_font_size(hook_text)}px" in c2_all_src
+        and "hook-line-overflow" in css_src
+        and "hook-line-overflow" in c2_all_src,
+        " / ".join(_hook_lines))
+    # v27 colour variation: new palette per opportunity, slight
+    # variation every slide, cream brand + readable contrast.
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from render_visual import (PALETTES, contrast_ratio, palette_for,
+                                   slide_accents)
+        _pal = (f or {}).get("_palette_data") or palette_for(
+            (f or {}).get("ArticleUrl", ""), (f or {}).get("Title", ""),
+            (f or {}).get("_style", "carousel"))
+        _accents = slide_accents(_pal)
+        _combos = list(zip(_accents, _pal["bgs"]))
+        _contrast_ok = all(
+            contrast_ratio(a, bg) >= 4.5
+            and contrast_ratio("#ffffff", a) >= 4.5
+            and contrast_ratio("#16130e", bg) >= 7
+            for a, bg in _combos)
+        _contrast_ok = _contrast_ok and all(
+            contrast_ratio("#16130e", t) >= 7 for t in _pal["tints"])
+        _contrast_ok = _contrast_ok and \
+            contrast_ratio("#16130e", _pal["highlight"]) >= 4.5
+        _all_palettes_ok = all(
+            contrast_ratio(a, "#f7f1e3") >= 4.5
+            and contrast_ratio("#ffffff", a) >= 4.5
+            for pal in PALETTES
+            for a in (pal["accent"], pal["accent2"], pal["accent3"]))
+        _sample_palettes = {
+            palette_for("https://insurab.com/free-ai-courses-with-certificates/",
+                        "Free AI Courses", "carousel2")["name"],
+            palette_for("https://insurab.com/utrip-summer-internship/",
+                        "UTRIP Summer Internship", "carousel2")["name"]}
+        _colour_ok = (
+            len(PALETTES) >= 10 and _all_palettes_ok and _contrast_ok
+            and len(set(_pal["bgs"])) == 5
+            and len(set(_combos)) == 5
+            and _accents[0] != _accents[-1]
+            and _pal["bgs"][0] == "#f7f1e3"
+            and len(_sample_palettes) == 2)
+        _colour_detail = (f"{_pal['name']} accents={_accents} "
+                          f"bgs={_pal['bgs']}")
+    except Exception as _exc:
+        _colour_ok, _colour_detail = False, str(_exc)
+    add("v27 new palette per opportunity, slide colour variation, cream brand, contrast (both styles)",
+        _colour_ok
+        and "PALETTES = [" in css_src
+        and "def palette_for" in css_src
+        and "def slide_palette_vars" in css_src
+        and "def apply_palette_to_section" in css_src
+        and "background:var(--slide-bg" in css_src.replace(" ", "")
+        and "background:var(--slide-bg" in c2_all_src.replace(" ", "")
+        and "var(--tint0" in css_src and "var(--tint0" in c2_all_src
+        and "apply_palette_to_section(sec, palette, idx)" in css_src
+        and "apply_palette_to_section(sec, palette, idx)" in c2_all_src
+        and 'class="handle">@insurab.global' in css_src
+        and ".logo{height:68px" in css_src.replace(" ", ""),
+        _colour_detail)
     add("v12 decor rotation (blob/cert/sticker, no skyline/arch)",
         "def decor_for" in css_src and ".blob{" in css_src
         and ".cert{" in css_src and "skyline_svg" not in css_src
@@ -1597,7 +1677,7 @@ def qa_checklist(content, f=None):
             and "color:#2a251c" in c2_flat
             and ".sub{font-size:40px" in c2_flat)
         add("carousel2 giant lowercase headline + serif accent",
-            "h1{font-size:118px" in c2_flat
+            "h1{font-size:var(--hook-size,118px)" in c2_flat
             and "text-transform:lowercase" in c2_flat
             and "font-family:SerifIt" in c2_flat)
         add("carousel2 decoration every slide (scribble/tint/icon/dots/decor, no watermark)",
