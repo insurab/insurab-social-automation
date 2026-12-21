@@ -1854,7 +1854,9 @@ def qa_checklist_table(content, f=None):
         and 'footer_url = "https://insurab.com"' in src
         and "insurab.com{esc(content['path'])}" not in src
         and "footer-not-website-url-only" in src
-        and "side-margin-cramped" in src and "spacing-cramped" in src,
+        and "side-margin-cramped" in src and "spacing-cramped" in src
+        and "org-card-clipped" in src and "org-card-not-centred" in src
+        and "tag-overlaps-org-card" in src,
         content.get("path", ""))
     _blob = " ".join([f.get("Title", ""), f.get("Intro", "")]
                      + f.get("Benefits", [])).lower() if f else ""

@@ -70,25 +70,25 @@ body{background:#ddd}
   display:flex;flex-direction:column;justify-content:center}
 .frame{position:absolute;inset:40px;border:10px solid var(--accent);
   border-radius:8px;pointer-events:none;z-index:6}
-.hero{display:grid;grid-template-columns:240px minmax(0,1fr) 180px;gap:26px;
+.hero{display:grid;grid-template-columns:252px minmax(0,1fr) 156px;gap:20px;
   align-items:center}
 .logo-icon{width:120px;height:120px;display:block;justify-self:center;
   border-radius:38px;background:none}
-.tag{display:flex;align-items:center;gap:16px}
-.tag-tile{width:76px;height:76px;flex:0 0 76px;background:#fff;
+.tag{display:flex;align-items:center;gap:12px;min-width:0;overflow:hidden}
+.tag-tile{width:64px;height:64px;flex:0 0 64px;background:#fff;
   border-radius:18px;display:flex;align-items:center;justify-content:center;
   box-shadow:0 8px 24px rgba(22,19,14,.10)}
-.tag-tile svg{width:52px;height:52px}
-.tag-text{font-weight:700;font-size:26px;line-height:1.25;color:var(--accent);white-space:nowrap}
+.tag-tile svg{width:44px;height:44px}
+.tag-text{font-weight:700;font-size:23px;line-height:1.25;color:var(--accent);white-space:nowrap}
 .org-card{background:#fff;border:3px solid var(--line);border-radius:34px;
   min-height:195px;display:flex;flex-direction:column;align-items:center;
-  justify-content:center;gap:2px;padding:14px 20px 18px;text-align:center}
-.org-card .mini-graphic{width:155px;height:138px;position:relative}
-.org-card .mini-graphic svg{width:100%;height:100%}
+  justify-content:center;gap:2px;padding:14px 24px 18px;text-align:center;overflow:hidden}
+.org-card .mini-graphic{width:140px;height:125px;position:relative;margin:0 auto;flex:0 0 auto}
+.org-card .mini-graphic svg{width:100%;height:100%;display:block;overflow:visible}
 .org-name{font-weight:700;font-size:27px;line-height:1.2;color:var(--accent);
-  max-width:100%;overflow:hidden}
+  width:100%;max-width:100%;white-space:nowrap;text-align:center}
 .org-sub{font-size:19px;font-weight:600;letter-spacing:2.5px;
-  text-transform:uppercase;color:#6b7280}
+  text-transform:uppercase;color:#6b7280;white-space:nowrap;text-align:center;width:100%}
 .redline{text-align:center;color:#b01820;font-weight:700;font-size:33px;
   margin-top:22px;white-space:nowrap;overflow:hidden}
 h1{text-align:center;color:var(--accent);font-weight:700;font-size:60px;
@@ -261,7 +261,7 @@ def render_table_poster(f, content, outdir, country="", url=""):
           const hero = slide.querySelector('.hero');
           if (icon && org && hero) {
             const ir = icon.getBoundingClientRect();
-            const colLeft = org.getBoundingClientRect().right + 26;
+            const colLeft = org.getBoundingClientRect().right + 20;
             const colRight = hero.getBoundingClientRect().right;
             const colCentre = (colLeft + colRight) / 2;
             const iconCentre = (ir.left + ir.right) / 2;
@@ -303,6 +303,19 @@ def render_table_poster(f, content, outdir, country="", url=""):
           const pathEl = slide.querySelector('.path');
           if (!pathEl || pathEl.textContent.trim() !== 'https://insurab.com')
             bad.push('footer-not-website-url-only');
+          const tag = slide.querySelector('.tag');
+          if (tag && org && tag.getBoundingClientRect().right > org.getBoundingClientRect().left - 12)
+            bad.push('tag-overlaps-org-card');
+          if (org) {
+            const orc = org.getBoundingClientRect();
+            org.querySelectorAll('.mini-graphic,.org-name,.org-sub').forEach(el => {
+              const r = el.getBoundingClientRect();
+              if (r.left < orc.left + 10 || r.right > orc.right - 10 || r.top < orc.top + 8 || r.bottom > orc.bottom - 8)
+                bad.push('org-card-clipped:' + el.className);
+              if (Math.abs((r.left+r.right)/2 - (orc.left+orc.right)/2) > 4)
+                bad.push('org-card-not-centred:' + el.className);
+            });
+          }
           return [...new Set(bad)];
         }""")
         f["_visual_qa"] = bad
