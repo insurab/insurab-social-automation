@@ -70,7 +70,7 @@ body{background:#ddd}
   border-radius:8px;pointer-events:none;z-index:6}
 .hero{display:grid;grid-template-columns:252px minmax(0,1fr) 204px;gap:22px;
   align-items:center;margin-top:12px}
-.logo-icon{width:120px;height:120px;display:block;justify-self:end;
+.logo-icon{width:120px;height:120px;display:block;justify-self:center;
   border-radius:38px;background:none}
 .tag{display:flex;align-items:center;gap:16px}
 .tag-tile{width:76px;height:76px;flex:0 0 76px;background:#fff;
@@ -222,6 +222,20 @@ def render_table_poster(f, content, outdir, country="", url=""):
           const foot = slide.querySelector('.footer');
           if (foot && foot.getBoundingClientRect().bottom > sr.bottom - 52)
             bad.push('footer-clip');
+          const icon = slide.querySelector('.logo-icon');
+          const org = slide.querySelector('.org-card');
+          const hero = slide.querySelector('.hero');
+          if (icon && org && hero) {
+            const ir = icon.getBoundingClientRect();
+            const colLeft = org.getBoundingClientRect().right + 22;
+            const colRight = hero.getBoundingClientRect().right;
+            const colCentre = (colLeft + colRight) / 2;
+            const iconCentre = (ir.left + ir.right) / 2;
+            if (Math.abs(iconCentre - colCentre) > 4)
+              bad.push('icon-not-centred-in-hero-space');
+            if (ir.right > sr.right - 90)
+              bad.push('icon-too-close-to-frame');
+          }
           const tbl = slide.querySelector('.table');
           if (tbl && foot && tbl.getBoundingClientRect().bottom >
               foot.getBoundingClientRect().top - 8)
