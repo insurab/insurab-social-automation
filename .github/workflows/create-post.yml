@@ -8,12 +8,16 @@ on:
 jobs:
   create:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install pillow playwright && playwright install --with-deps chromium
+      - name: Install Chrome for the design
+        timeout-minutes: 10
+        run: pip install pillow playwright && playwright install --with-deps chromium
       - name: Create design, upload to WordPress media, send preview
+        timeout-minutes: 8
         env:
           ARTICLE_URL: ${{ inputs.url }}
           STYLE: ${{ inputs.style }}
@@ -21,4 +25,16 @@ jobs:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-        run: python3 src/create_post.py
+        run: |
+          set -o pipefail
+          python3 src/create_post.py 2>&1 | tee run.log
+      - name: Tell Telegram why the preview did not come
+        if: failure()
+        env:
+          ARTICLE_URL: ${{ inputs.url }}
+          STYLE: ${{ inputs.style }}
+          JOB_ID: ${{ inputs.job_id }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 src/notify_failed.py
