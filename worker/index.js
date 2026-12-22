@@ -152,7 +152,7 @@ export default {
           text: `Preview failed. ${sent.error}. Nothing was queued. Caption length ${String(caption || "").length}, slides ${image_urls.length}.` });
         return new Response(`TELEGRAM PREVIEW FAILED: ${sent.error} (caption ${String(caption || "").length} chars, ${image_urls.length} slides)`, { status: 502 });
       }
-      if (palette) await env.QUEUE.put("last_palette", String(palette).slice(0, 20));
+      if (palette) await env.QUEUE.put("last_palette", String(palette).slice(0, 40));
       await tg(env, "sendMessage", {
         chat_id: env.TELEGRAM_CHAT_ID, text: "Queue this post?",
         reply_markup: { inline_keyboard: [[
