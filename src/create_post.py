@@ -3048,7 +3048,17 @@ def caption(f, keyword):
         tags += ["#" + re.sub(r"[^a-z0-9]", "", keyword.lower()),
                  "#internationalstudents", "#opportunities"]
     if year:
-        tags.append("#" + year)
+        # Number-only tags like #2027 do not work on Instagram/Telegram;
+        # use a real tag with the year: #scholarships2027, #freecourses2027.
+        if is_course_list(f):
+            word = "freecourses"
+        elif is_list_article(f):
+            word = "scholarships"
+        else:
+            word = re.sub(r"[^a-z]", "", type_of(f).lower()) or "opportunities"
+            if not word.endswith("s"):
+                word += "s"
+        tags.append("#" + word + year)
     # De-duplicate, keep Khalid's lower-case hashtag style.
     tags = list(dict.fromkeys(t for t in tags if len(t) > 1))[:8]
     lines = [
