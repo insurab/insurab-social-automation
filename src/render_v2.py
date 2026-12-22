@@ -498,14 +498,18 @@ class V2:
             if len(cards) == 3:
                 break
         if not cards:
-            cards = [("FREE COURSE", un(f.get("Title", "")), un(f.get("Host", ""))[:40])]
+            host = re.split(r"\s*[(,]", un(f.get("Host", "")))[0].strip()
+            if len(host) > 44:
+                host = host[:44].rsplit(" ", 1)[0]
+            cards = [("FREE COURSE", un(f.get("Title", "")), host)]
         html_cards = ""
         for k, (lab, name, sub) in enumerate(cards):
             rot = [-5, 2, -3][k]; x = [0, 316, 632][k]; y = [40, 0, 56][k]
-            html_cards += f"""<div data-gfx style="position:absolute;left:{x}px;top:{y}px;width:296px;height:280px;background:#fff;border-radius:22px;border:2px solid {P['line_light']};box-shadow:0 26px 50px -22px rgba(0,0,0,.3);transform:rotate({rot}deg);padding:26px 26px;color:{P['ink']}">
+            cw = 400 if len(cards) == 1 else 296  # one course: room for the full name
+            html_cards += f"""<div data-gfx style="position:absolute;left:{x}px;top:{y}px;width:{cw}px;height:280px;background:#fff;border-radius:22px;border:2px solid {P['line_light']};box-shadow:0 26px 50px -22px rgba(0,0,0,.3);transform:rotate({rot}deg);padding:26px 26px;color:{P['ink']}">
  <div style="font-weight:800;font-size:16px;letter-spacing:3px;color:{P['acc']}">{html.escape(lab)}</div>
  <div style="font-variation-settings:'opsz' 32;font-weight:900;font-size:29px;letter-spacing:-.6px;margin-top:14px;line-height:1.08;text-wrap:balance">{html.escape(name)}</div>
- <div style="font-weight:600;font-size:19px;opacity:.6;margin-top:8px;text-wrap:balance">{html.escape(sub)}</div>
+ <div style="font-weight:600;font-size:19px;opacity:.6;margin-top:8px;margin-right:78px;text-wrap:balance">{html.escape(sub)}</div>
  <div style="position:absolute;left:26px;right:120px;bottom:34px;height:3px;background:{P['line_light']}"></div><div style="position:absolute;left:26px;right:170px;bottom:52px;height:3px;background:{P['line_light']}"></div>
  <div style="position:absolute;right:22px;bottom:20px;width:70px;height:70px;border-radius:50%;background:{P['gold']};display:grid;place-items:center;color:{P['deep']};box-shadow:0 0 0 6px {P['gold']}55">{icon('check', 38, 3)}</div></div>"""
         return f'<div style="position:relative;margin-top:auto;margin-bottom:30px;height:350px;width:928px">{html_cards}</div>'

@@ -632,6 +632,8 @@ def benefit_tag(label, rest, i):
         return ["t1", "Monthly"]
     if "insurance" in label + rest:
         return ["t2", "Included"]
+    if "certificat" in label + rest and "free" in label + rest:
+        return ["t1", "Free"]  # a free course certificate is not "funded"
     return ["t2", "Included"] if i else ["t1", "Funded"]
 
 def theme_for(f):
@@ -669,6 +671,31 @@ def is_course_list(f):
     title = f.get("Title", "").lower()
     return bool(re.search(r"\bcourses?\b|\bcertificates?\b", title)) and bool(
         f.get("CourseList") or f.get("What it covers") or f.get("Level"))
+
+def is_single_course(f):
+    """One course (Dubai One Million Prompters), not a list of courses:
+    title says "Course" (singular) and there is no course table."""
+    if not is_course_list(f):
+        return False
+    title = (f.get("Title", "") + " " + f.get("TitleTail", "")).lower()
+    return (not re.search(r"\bcourses\b", title)
+            and len(f.get("CourseList") or []) < 2)
+
+# Cities people recognise faster than the country (Dubai > UAE). Only
+# taken from the article title, i.e. the opportunity's own name.
+CITY_PLACES = ["abu dhabi", "dubai", "sharjah", "doha", "riyadh", "jeddah",
+               "istanbul", "london", "paris", "berlin", "munich", "tokyo",
+               "seoul", "beijing", "shanghai", "hong kong", "geneva",
+               "zurich", "vienna", "amsterdam", "toronto", "vancouver",
+               "new york", "boston", "sydney", "melbourne", "kyoto"]
+
+def place_of(f):
+    """Hook place: a city named in the title wins over the country."""
+    title = f.get("Title", "").lower()
+    for city in CITY_PLACES:
+        if re.search(rf"\b{re.escape(city)}\b", title):
+            return city.title()
+    return country_of(f)
 
 def is_list_article(f):
     """Deadline/list article: >=3 real list items with deadlines
@@ -746,7 +773,7 @@ def keyword_for(f):
     """Specific programme keyword (utrip, euroculture), never a common
     country word that would clash with other posts. Course lists use
     COURSES, never the generic FREE."""
-    if is_course_list(f):
+    if is_course_list(f) and not is_single_course(f):
         return "COURSES"
     if is_list_article(f):
         my = list_month_year(f)
@@ -970,7 +997,7 @@ def hook_candidates(f, country, level_word):
     blob = " ".join([f["Title"], f.get("TitleTail", ""), f.get("Intro", ""),
                      f.get("What it covers", ""), f.get("Status", "")]
                     + f.get("Benefits", []) + f.get("Eligibility", [])).lower()
-    place = (country or "").lower().replace("south korea", "korea")
+    place = (place_of(f) or country or "").lower().replace("south korea", "korea")
     place = "the usa" if place == "usa" else place
     kind = type_of(f)
     if kind in ("bachelor's", "master's", "phd"):
@@ -1033,6 +1060,37 @@ def hook_candidates(f, country, level_word):
                   else "Check each deadline before you apply."))
         out.append(("list-deadlines", text, sub, str(total),
                     "deadlines"))
+    if is_single_course(f):
+        topic = "ai" if re.search(r"\bai\b", f["Title"], re.I) else "online"
+        cert = "certificate" in blob
+        selfpaced = deadline_display(f) == "SELF-PACED"
+        facts_sub = ". ".join([x for x in (
+            "free certificate" if cert else "",
+            "self-paced, no deadline" if selfpaced else
+            (f"apply by {dl_short}" if dl_short else ""),
+            "open worldwide" if re.search(r"worldwide|anyone|no country", blob) else ""
+        ) if x]) + "."
+        P = place.title() if place and len(place) > 3 else place.upper()
+        if place:
+            # place first: people stop when they see "Dubai"
+            out.append(("course-place",
+                        f"[[{P}]] is offering a free {topic} course.",
+                        facts_sub, "free", "course"))
+            if cert:
+                out.append(("course-place-cert",
+                            f"{P}'s free {topic} course. [[free]] certificate.",
+                            ("self-paced, no deadline." if selfpaced
+                             else facts_sub), "free", "certificate"))
+        if cert:
+            out.append(("course-cert",
+                        f"learn {topic} for [[free]]. get a certificate.",
+                        (f"from {P}. " if place else "") + facts_sub,
+                        "free", "certificate"))
+        out.append(("course-free",
+                    f"a free {topic} course. [[zero]] fees.",
+                    (f"from {P}. " if place else "") + facts_sub,
+                    "free", "course"))
+        return out
     if is_course_list(f):
         total, cred = course_counts(f)
         topic = "ai " if re.search(r"\bai\b", f["Title"], re.I) else ""
@@ -1202,6 +1260,11 @@ def pick_hook(f, country, level_word, url=""):
     forced = None
     if cands[0][0] in ("course-list", "list-deadlines"):
         forced = cands[0]
+    elif cands[0][0].startswith("course-"):
+        # single course: rotate place-first and plain hooks by article
+        roll = int(hashlib.sha256(((url or f["Title"]) + "|course-v1")
+                   .encode()).hexdigest(), 16) % len(cands)
+        forced = cands[roll]
     elif "urgency" in by_formula and days is not None and days <= 7:
         forced = by_formula["urgency"]
     if forced:
@@ -2384,7 +2447,13 @@ def qa_checklist(content, f=None):
         and not html.unescape(slides[0].get("date", "")).lower().startswith("none")
         and "deadline none" not in dump.lower(),
         slides[0].get("date", ""))
-    if f and is_course_list(f):
+    if f and is_single_course(f):
+        _hook = (slides[0].get("hook") or {}).get("text", "").lower()
+        add("single course: hook not plural 'courses', keyword not COURSES",
+            "courses" not in _hook and _hook.strip() != ""
+            and content["keyword"] != "COURSES",
+            f"{_hook} / {content['keyword']}")
+    elif f and is_course_list(f):
         _hook = (slides[0].get("hook") or {}).get("text", "").lower()
         add("course-list hook + keyword (not programme/FREE)",
             "courses" in _hook and "programme" not in _hook
@@ -2793,7 +2862,8 @@ def qa_checklist(content, f=None):
             "benefit-stack", "identity", "number-countries", "countdown",
             "stop-paying", "tuition-waived", "fully-funded", "no-ielts",
             "no-fee", "conditional-waiver", "money-zero", "money-place",
-            "open", "place-type")
+            "open", "place-type", "course-place", "course-place-cert",
+            "course-cert", "course-free")
         and (is_course_list(f) or is_list_article(f)
              or len(_hook_obj.get("candidates", [])) >= 4)
         if f else True,
