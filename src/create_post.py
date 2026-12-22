@@ -3055,7 +3055,25 @@ def render_carousel(f, outdir="out", style="carousel"):
     with open(os.path.join(outdir, "content.json"), "w") as fh:
         json.dump(content, fh, ensure_ascii=False, indent=1)
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
-    if style == "carousel2":
+    # v2 'Departure' design (approved 22 Dec 2026) for /carousel and
+    # /carousel2. Same verified content and QA; new visual system with
+    # its own browser QA. A QA failure raises and blocks the preview.
+    # No fallback to the old renderers (old look was rejected).
+    from render_v2 import render_v2
+    meta = {"days": days_left(f), "level": level_of(f), "type": type_of(f),
+            "money": _money_fact(f), "deadline": deadline_display(f),
+            "is_list": is_list_article(f), "is_course": is_course_list(f),
+            "course_counts": course_counts(f) if is_course_list(f) else None,
+            "list_dates": list_item_dates(f) if is_list_article(f) else [],
+            "today": today_dubai()}
+    files = render_v2(f, content, outdir, country_of(f), URL, style, meta)
+    report = qa_report(content, f); print(report)
+    with open(os.path.join(outdir, "slide-text.txt"), "w") as fh:
+        fh.write(slide_text_dump(content) + "\n\n" + report + "\n")
+    with open(os.path.join(outdir, "qa-checklist.txt"), "w") as fh:
+        fh.write(report + "\n")
+    return files, content, keyword
+    if style == "carousel2":  # pre-v2 renderers kept below, not used
         # type-led designer renderer; no blue-grid fallback (wrong style)
         from render_carousel2 import render_carousel2
         files = render_carousel2(f, content, outdir, country_of(f), URL)
