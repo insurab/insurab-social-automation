@@ -1748,6 +1748,12 @@ def _org_short(f):
     if is_list_article(f):
         return f"{len(f['ListItems'])} scholarships"
     host = re.sub(r"\s+", " ", f.get("Host", "")).strip()
+    lead = re.match(r"(.+?),\s*(?:managed|administered|run|funded|offered|an initiative|"
+                    r"a programme|a program|part)\b", host, re.I)
+    if lead:
+        name = re.sub(r"\s*\(.*?\)", "", lead.group(1)).strip()
+        if 3 <= len(name) <= 44:
+            return name
     if is_course_list(f) and host:
         names = [re.sub(r"\s*\(.*?\)", "", n).strip()
                  for n in host.split(",") if n.strip()]
@@ -1837,6 +1843,27 @@ def _table_open_to(f, country):
         return _short_value(m.group(1).capitalize(), 44)
     return _short_value(who, 44)
 
+def _table_levels(level):
+    found = [(label, re.search(pat, level, re.I)) for label, pat in (
+        ("Bachelor’s", r"bachelor|undergraduate"), ("Master’s", r"master"),
+        ("PhD", r"\bphd\b|doctora"))]
+    return [label for label, m in found if m]
+
+def _stipend_by_level(value, text, levels):
+    """One figure next to several levels must say whose it is."""
+    if len(levels) < 2 or not value.endswith("/month"):
+        return value
+    amount = value.split("/")[0]
+    figures = set(re.findall(r"(?:CNY|HUF|JPY|KRW|USD|EUR)\s?[\d,]+|[€$£]\s?[\d,]+", text))
+    if len(figures) < 2:
+        return value
+    number = lambda x: int(re.sub(r"\D", "", x) or 0)
+    if number(amount) >= max(number(x) for x in figures):
+        return "Up to " + value
+    if re.search(re.escape(amount) + r"[^.;]*bachelor[^.;]*master", text, re.I):
+        return value + " (BSc, MSc)"
+    return "From " + value
+
 def _table_specific_rows(f, country):
     """Reference-style specific rows (Host/Level/Tuition/Stipend/
     Housing/Open To), only from verified article facts. A row is
@@ -1855,7 +1882,10 @@ def _table_specific_rows(f, country):
             rows.append([label, value])
     add("Host", _org_short(f))
     level = f.get("Level", "")
-    if "bachelor" in level.lower() and "student" in level.lower():
+    levels = _table_levels(level)
+    if len(levels) > 1:
+        level = ", ".join(levels)
+    elif "bachelor" in level.lower() and "student" in level.lower():
         level = "Bachelor’s students"
     add("Level", level)
     # Tuition
@@ -1876,8 +1906,8 @@ def _table_specific_rows(f, country):
     money = _money_fact(f)
     stipend_text = item_text("stipend")
     if money and re.search(r"a (month|week|day|year)$", money):
-        add("Stipend", re.sub(r" a (month|week|day|year)$",
-                              r"/\1", money))
+        value = re.sub(r" a (month|week|day|year)$", r"/\1", money)
+        add("Stipend", _stipend_by_level(value, stipend_text, levels))
     elif stipend_text:
         m = re.search(r"((?:HUF|JPY|KRW|USD|EUR|GBP|AED|QAR|SAR|"
                       r"S\$|US\$|[€$£¥])\s?[\d,]+(?:\.\d+)?)"
@@ -1905,7 +1935,13 @@ def _table_specific_rows(f, country):
             add("Funding", f.get("What it covers", ""))
     # Housing
     housing = item_text("housing", "accommodation", "dorm")
-    if re.search(r"free (dorm|housing|accommodation)|housing: free|"
+    either = re.search(r"(?:dorm|dormitory)[^.]*?,? or ((?:HUF|JPY|KRW|CNY|USD|EUR|[€$£])"
+                       r"\s?[\d,]+) a month towards rent", housing, re.I)
+    if either:
+        add("Housing", f"Dorm place or {either.group(1)}/month")
+    elif re.search(r"dormitory, or an accommodation subsidy", housing, re.I):
+        add("Housing", "Free dorm or housing subsidy")
+    elif re.search(r"free (dorm|housing|accommodation)|housing: free|"
                  r"accommodation for the whole stay", blob):
         m = re.search(r"free dorm or ((?:HUF|USD|EUR|[€$£])\s?[\d,]+)"
                       r"\s*(?:/|per |a )?month", blob, re.I)
@@ -1957,7 +1993,10 @@ def build_table_content(f):
         add("Mode", "Online, self-paced")
         add("Open To", _table_open_to(f, country) or "Learners worldwide")
         add("Funding", "Free lessons" if "free" in blob else "")
-        if cred and total:
+        if is_single_course(f) and re.search(r"free [^,.;]{0,30}certificat",
+                                             f.get("What it covers", ""), re.I):
+            add("Certificate", "Free certificate")
+        elif cred and total:
             add("Certificate", f"Free in {cred} of {total} courses")
         elif "certificate" in blob:
             add("Certificate", "Check each course")
@@ -2001,6 +2040,11 @@ def build_table_content(f):
         _first = re.split(r"\.\s+", f.get("Deadline", ""))[0]
         _first = re.sub(r"\s+for candidates$", "", _first.strip(), flags=re.I)
         deadline = fmt_date(re.split(r"\s*\(", _first)[0])
+        example = re.match(r"varies[^.]*\.\s*Example:\s*([^,]{2,20}),\s*(\d{1,2} \w+ 20\d{2})",
+                           f.get("Deadline", ""), re.I)
+        if example:
+            # one channel's date must never read as the global deadline
+            deadline = f"Varies; {example.group(1)} {fmt_date(example.group(2))}"
     elif deadline_display(f) == "SELF-PACED":
         deadline = "No deadline, open now"
     elif f.get("Deadline"):
@@ -2052,7 +2096,7 @@ def build_table_content(f):
                            "keyword": keyword, "path": path}],
                "table": {"tag": tag, "country": country,
                          "org_name": _org_short(f),
-                         "org_sub": ("Providers" if is_course_list(f)
+                         "org_sub": (("Provider" if is_single_course(f) else "Providers") if is_course_list(f)
                                      else "Deadlines" if is_list_article(f)
                                      else "Organisation"),
                          "redline": redline, "title_lines": title_lines,
