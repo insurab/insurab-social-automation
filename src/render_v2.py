@@ -493,6 +493,138 @@ class V2:
  </div>
 </div>"""
 
+    def cover_facts(self):
+        """Same verified facts the boarding pass uses, for the other covers."""
+        f, m = self.f, self.meta
+        many = re.search(r"\b(\d+\s+(?:regions|countries|continents|locations|cities))\b",
+                         un(f.get("Title", "") + " " + f.get("TitleTail", "")), re.I)
+        place = (self.country or (many.group(1) if many else "") or "Abroad")
+        raw = un(f.get("Level", "")).lower()
+        parts = list(dict.fromkeys(a for k, a in (("bachelor", "BA"), ("master", "MA"),
+                                                  ("phd", "PhD"), ("doctor", "PhD")) if k in raw))
+        lvl = " · ".join(parts)
+        dl = un(m.get("deadline", ""))
+        if "varies" in un(f.get("Deadline", "")).lower()[:12]:
+            dl = "Varies"
+        dl = dl.title() if dl.isupper() else dl
+        tp = un(m.get("type", ""))
+        if tp.lower() in ("bachelor's", "bachelor’s", "master's", "master’s", "phd"):
+            _t = un(f.get("Title", "") + " " + f.get("TitleTail", "") + " " + f.get("Level", "")).lower()
+            tp = ("research program" if "research" in _t and "program" in _t
+                  else "program" if re.search(r"\bprogram(me)?\b", _t) else "opportunity")
+        money = un(m.get("money", ""))
+        mm = re.match(r"^((?:[A-Z]{3}|[$€£¥]|S\$|A\$|HK\$|US\$)\s?[\d,.]+)\s*(.*)$", money)
+        days = m.get("days")
+        return dict(place=place, level=lvl if len(lvl) <= 16 else "", deadline=dl if len(dl) <= 13 else "",
+                    type=tp[:1].upper() + tp[1:], money=mm.group(1) if mm else "",
+                    money_lab=(mm.group(2) if mm else "") or "", days=days if (days is not None and days >= 0 and dl != "Varies") else None)
+
+    def award_letter(self):
+        """Official-looking award letter card with a seal (no invented wording:
+        only type, place, level, deadline, money from the article)."""
+        P, c = self.P, self.cover_facts()
+        rows = [(k, v) for k, v in (("LEVEL", c["level"]), ("DEADLINE", c["deadline"]),
+                                     ("FUNDING", (c["money"] + " " + c["money_lab"]).strip()))
+                if v and len(v) <= 22][:3]
+        cells = "".join(f'<div><div style="font-weight:700;font-size:16px;letter-spacing:2.4px;opacity:.55">{k}</div>'
+                        f'<div style="font-weight:800;font-size:25px;margin-top:5px;white-space:nowrap">{html.escape(v)}</div></div>'
+                        for k, v in rows)
+        seal_v = str(c["days"]) if c["days"] is not None else ""
+        seal = (f'<div style="font-variation-settings:\'opsz\' 32;font-weight:900;font-size:50px;line-height:1">{seal_v}</div>'
+                f'<div style="font-weight:800;font-size:13px;letter-spacing:2px;margin-top:4px">DAYS LEFT</div>'
+                if seal_v else icon("award", 64, 2, P["deep"]))
+        place = html.escape(c["place"].upper())
+        psize = 50 if len(place) <= 10 else 40 if len(place) <= 14 else 32
+        return f"""
+<div data-gfx style="position:relative;margin-top:auto;margin-bottom:40px;width:900px;transform:rotate(2deg);transform-origin:left bottom">
+ <div style="position:absolute;left:26px;right:-14px;top:18px;bottom:-14px;background:{P['tint']};border-radius:26px"></div>
+ <div style="position:relative;background:#fff;border-radius:26px;border:2px solid {P['line_light']};box-shadow:0 30px 60px -22px rgba(0,0,0,.3);padding:34px 40px 30px;color:{P['ink']};overflow:hidden">
+  <div style="position:absolute;left:0;top:0;bottom:0;width:14px;background:{P['acc']}"></div>
+  <div style="font-weight:800;font-size:18px;letter-spacing:3px;color:{P['acc']}">{html.escape(c['type'].upper() or 'OPPORTUNITY')} · AWARD DETAILS</div>
+  <div style="font-variation-settings:'opsz' 32;font-weight:900;font-size:{psize}px;letter-spacing:-1.2px;margin-top:10px;white-space:nowrap">STUDY IN {place}</div>
+  <div style="height:3px;background:repeating-linear-gradient(90deg,{P['line_light']} 0 10px,transparent 10px 18px);margin:20px 230px 20px 0"></div>
+  <div style="display:grid;grid-template-columns:repeat({max(1, len(rows))},auto);justify-content:start;gap:44px;padding-right:230px">{cells}</div>
+  <div style="position:absolute;right:40px;top:50%;transform:translateY(-50%) rotate(-8deg);width:178px;height:178px;border-radius:50%;background:{P['gold']};color:{P['deep']};display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 0 0 8px #fff,0 0 0 11px {P['gold']}">{seal}</div>
+ </div>
+</div>"""
+
+    def stamps(self):
+        """Passport with three round entry stamps."""
+        P, c = self.P, self.cover_facts()
+        def stamp(top, label, value, rot, x, y, col, sz=250):
+            vs = 54 if len(value) <= 5 else 40 if len(value) <= 8 else 30 if len(value) <= 11 else 25
+            return (f'<div style="position:absolute;left:{x}px;top:{y}px;width:{sz}px;height:{sz}px;border-radius:50%;'
+                    f'border:6px double {col};color:{col};transform:rotate({rot}deg);display:flex;flex-direction:column;'
+                    f'align-items:center;justify-content:center;text-align:center;background:rgba(255,255,255,.55)">'
+                    f'<div style="font-weight:800;font-size:17px;letter-spacing:2.6px">{html.escape(top)}</div>'
+                    f'<div style="font-variation-settings:\'opsz\' 32;font-weight:900;font-size:{vs}px;line-height:1.02;margin:6px 10px">{html.escape(value)}</div>'
+                    f'<div style="font-weight:800;font-size:15px;letter-spacing:2.2px">{html.escape(label)}</div></div>')
+        st = []
+        place = c["place"].upper()
+        st.append(("STUDY IN", place if len(place) <= 13 else c["place"].split()[0].upper(), "ENTRY"))
+        if c["days"] is not None:
+            st.append(("ONLY", str(c["days"]), "DAYS LEFT"))
+        elif c["deadline"]:
+            st.append(("DEADLINE", c["deadline"], "APPLY"))
+        if c["level"]:
+            st.append(("LEVEL", c["level"], "APPROVED"))
+        elif c["money"]:
+            st.append(("STIPEND", c["money"], c["money_lab"].upper()[:12]))
+        cols = [P["acc"], P["deep"], P["acc"]]
+        pos = [(290, 0, -12), (470, 140, 9), (670, 10, -5)]
+        html_st = "".join(stamp(t, l, v, pos[k][2], pos[k][0], pos[k][1], cols[k]) for k, (t, v, l) in enumerate(st[:3]))
+        return f"""
+<div data-gfx style="position:relative;margin-top:auto;margin-bottom:24px;height:400px;width:928px">
+ <div style="position:absolute;left:0;top:40px;width:270px;height:340px;border-radius:20px 26px 26px 20px;background:{P['deep']};color:{P['gold']};box-shadow:0 26px 50px -20px rgba(0,0,0,.4);transform:rotate(-6deg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px">
+  <div style="position:absolute;left:16px;top:0;bottom:0;border-left:2px solid rgba(255,255,255,.18)"></div>
+  <div style="font-weight:800;font-size:17px;letter-spacing:4px">PASSPORT</div>
+  {icon('globe', 104, 1.4, P['gold'])}
+  <div style="font-weight:700;font-size:13px;letter-spacing:3px;opacity:.8">INSURAB</div>
+ </div>
+ {html_st}
+</div>"""
+
+    def fact_tiles(self):
+        """Three clean fact tiles: money, days left, level."""
+        P, c = self.P, self.cover_facts()
+        tiles = []
+        if c["money"]:
+            tiles.append(("coins", c["money"], c["money_lab"] or "amount"))
+        if c["days"] is not None:
+            tiles.append(("clock", str(c["days"]), "days left"))
+        elif c["deadline"]:
+            tiles.append(("calendar", c["deadline"], "deadline"))
+        if c["level"]:
+            tiles.append(("cap", c["level"], "level"))
+        if len(tiles) < 3:
+            pl = c["place"]
+            tiles.append(("globe", pl if len(pl) <= 12 else pl.split()[0], "destination"))
+        tiles = tiles[:3]
+        out = ""
+        for k, (ic, v, lab) in enumerate(tiles):
+            vs = 66 if len(v) <= 6 else 52 if len(v) <= 9 else 40 if len(v) <= 12 else 32
+            hot = k == 0
+            bg, fg = (P["acc"], "#fff") if hot else ("#fff", P["ink"])
+            out += (f'<div style="background:{bg};color:{fg};border-radius:30px;padding:34px 30px 38px;border:2px solid {P["line_light"]};'
+                    f'box-shadow:0 24px 46px -24px rgba(0,0,0,.3);transform:translateY({[0,26,8][k]}px) rotate({[-2,1.5,-1][k]}deg)">'
+                    f'<div style="width:76px;height:76px;border-radius:22px;background:{"rgba(255,255,255,.18)" if hot else P["tint"]};display:grid;place-items:center">'
+                    f'{icon(ic, 42, 2, "#fff" if hot else P["acc"])}</div>'
+                    f'<div style="font-variation-settings:\'opsz\' 32;font-weight:900;font-size:{vs}px;letter-spacing:-1px;margin-top:30px;white-space:nowrap">{html.escape(v)}</div>'
+                    f'<div style="font-weight:700;font-size:19px;letter-spacing:2.2px;margin-top:8px;opacity:.7;text-transform:uppercase">{html.escape(lab)}</div></div>')
+        return (f'<div data-gfx style="position:relative;margin-top:auto;margin-bottom:60px;display:grid;'
+                f'grid-template-columns:repeat({len(tiles)},1fr);gap:22px;width:928px">{out}</div>')
+
+    def pick_cover(self):
+        """Rotate cover graphics by article; never repeat the last preview's."""
+        opts = ["pass", "letter", "stamps", "tiles"]
+        roll = int(hashlib.sha256(((self.url or self.f.get("Title", "")) + "|cover").encode()).hexdigest(), 16)
+        order = opts[roll % 4:] + opts[:roll % 4]
+        avoid = self.meta.get("avoid_cover")
+        for name in order:
+            if name != avoid:
+                return name
+        return order[0]
+
     def certificates(self):
         P, f = self.P, self.f
         cards = []
@@ -560,7 +692,9 @@ class V2:
         elif self.meta.get("is_course"):
             gfx = self.certificates()
         else:
-            gfx = self.boarding_pass()
+            self.cover_name = self.pick_cover()
+            gfx = {"pass": self.boarding_pass, "letter": self.award_letter,
+                   "stamps": self.stamps, "tiles": self.fact_tiles}[self.cover_name]()
         size = 134 if len(re.sub(r"\[\[|\]\]", "", text)) <= 44 else 120
         inner = (f'<div style="margin-top:52px" class="kick">{html.escape(un(s.get("pill", "")))}</div>'
                  f'<h1 data-txt id="fit" style="font-size:{size}px;margin-top:28px;text-wrap:balance">{accent_html(text)}</h1>'
@@ -794,11 +928,12 @@ def render_v2(f, content, outdir, country, url, style, meta):
     from playwright.sync_api import sync_playwright
     v = V2(f, content, country, url, style, meta)
     pages = v.pages()
-    f["_graphic"] = {"motif": v.motif, "palette": v.P["name"]}
+    f["_graphic"] = {"motif": v.motif, "palette": v.P["name"],
+                     "cover": getattr(v, "cover_name", "")}
     f["_rendered"] = True
     files, fails = [], []
     print(f"v2 render style={style} palette={v.P['name']} motif={v.motif} "
-          f"cover={'calendar' if meta.get('is_list') else 'certificates' if meta.get('is_course') else 'boarding-pass'}")
+          f"cover={'calendar' if meta.get('is_list') else 'certificates' if meta.get('is_course') else getattr(v, 'cover_name', '?')}")
     with sync_playwright() as p:
         b = p.chromium.launch()
         pg = b.new_page(viewport={"width": 1080, "height": 1350}, device_scale_factor=1)

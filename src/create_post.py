@@ -3250,7 +3250,7 @@ def render_carousel(f, outdir="out", style="carousel"):
             "course_counts": course_counts(f) if is_course_list(f) else None,
             "list_dates": list_item_dates(f) if is_list_article(f) else [],
             "today": today_dubai(),
-            "avoid_palette": last_palette()}
+            "avoid_palette": last_style()[0], "avoid_cover": last_style()[1]}
     files = render_v2(f, content, outdir, country_of(f), URL, style, meta)
     report = qa_report(content, f); print(report)
     with open(os.path.join(outdir, "slide-text.txt"), "w") as fh:
@@ -3305,16 +3305,24 @@ def render_table(f, outdir="out"):
         fh.write(report + "\n")
     return files, content, keyword
 
+_LAST_STYLE = []
+def last_style():
+    """(colour, cover graphic) of the last preview, kept by the Worker, so
+    two previews in a row never share either. Any problem -> (None, None)."""
+    if not _LAST_STYLE:
+        raw = last_palette() or ""
+        pal, _, cov = raw.partition("|")
+        _LAST_STYLE.extend([pal or None, cov or None])
+    return tuple(_LAST_STYLE)
+
 def last_palette():
-    """Colour of the last preview, kept by the Worker, so two previews in
-    a row never share a colour. Any problem -> no preference (never blocks)."""
     try:
         req = urllib.request.Request(
             os.environ["WORKER_URL"].rstrip("/") + "/last-style",
             headers={"x-callback-secret": os.environ["CALLBACK_SECRET"]})
         with urllib.request.urlopen(req, timeout=10) as r:
             name = r.read().decode().strip()
-        return name if re.fullmatch(r"[a-z]{3,12}", name) else None
+        return name if re.fullmatch(r"[a-z]{3,12}(\|[a-z]{0,12})?", name) else None
     except Exception:
         return None
 
@@ -3344,7 +3352,7 @@ def main():
     images = [base64.b64encode(open(y, "rb").read()).decode() for y in jpgs]
     req = urllib.request.Request(os.environ["WORKER_URL"].rstrip("/") + "/preview-ready",
         data=json.dumps({"job_id": JOB, "images_b64": images, "caption": caption(f, keyword),
-                         "palette": (f["_graphic"].get("palette", "")
+                         "palette": ("{}|{}".format(f["_graphic"].get("palette", ""), f["_graphic"].get("cover", ""))
                                      if isinstance(f.get("_graphic"), dict) else "")}).encode(),
         headers={"content-type": "application/json", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
                  "x-callback-secret": os.environ["CALLBACK_SECRET"]})
