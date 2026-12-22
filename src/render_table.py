@@ -7,8 +7,8 @@ organisation card, red tag line, two-line title, 5-7 row table
 with peach Deadline row last, footer action + Insurab link),
 with the current automation rules on top: designed graphics only
 (no people/stock/building photos, no fake organisation logo),
-professional palette per opportunity (navy/teal/deep green/
-burgundy only, no purple/lavender/pastel), NO handle,
+professional palette per opportunity (navy/teal/deep green
+only, no purple/lavender/pastel), NO handle,
 Insurab ICON only top-right in the hero row like Khalid's
 Stanford reference (no full logo text, no stat badge), specific
 keyword, footer website URL only
@@ -24,7 +24,7 @@ from render_visual import (ASSETS, file_url, flag_html, graphic_kind_for,
                            mini_graphic_html, row_icon)
 
 # /table ONLY professional palettes (Khalid 2026-12-21): navy, teal,
-# deep green, burgundy. No purple/lavender, no light pastel frame/bg.
+# deep green. No burgundy (removed 23 Dec 2026). No purple/lavender, no light pastel frame/bg.
 # Carousel palettes in render_visual are untouched.
 TABLE_PALETTES = [
     {"name": "table-navy", "accent": "#16324f", "highlight": "#c9a227",
@@ -33,8 +33,6 @@ TABLE_PALETTES = [
      "bg": "#f3f6fb", "tint": "#e0eeee", "line": "#b9cdd0"},
     {"name": "table-deep-green", "accent": "#14532d", "highlight": "#c9a227",
      "bg": "#f3f6fb", "tint": "#e4efe6", "line": "#bfcec0"},
-    {"name": "table-burgundy", "accent": "#6e2434", "highlight": "#c9a227",
-     "bg": "#f3f6fb", "tint": "#f0e6e8", "line": "#d3bfc3"},
     {"name": "table-royal-navy", "accent": "#1c3f94", "highlight": "#c9a227",
      "bg": "#f3f6fb", "tint": "#e0eaf8", "line": "#c0cbdf"},
     {"name": "table-dark-teal", "accent": "#0b3d3a", "highlight": "#c9a227",

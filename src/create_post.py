@@ -2391,7 +2391,7 @@ def qa_checklist_table(content, f=None):
         from render_table import TABLE_PALETTES, table_palette_for
         _pal = (f or {}).get("_palette_data") or table_palette_for(
             (f or {}).get("ArticleUrl", ""), (f or {}).get("Title", ""))
-        _allowed = {"#16324f", "#0e4a55", "#14532d", "#6e2434",
+        _allowed = {"#16324f", "#0e4a55", "#14532d",
                     "#1c3f94", "#0b3d3a"}
         _samples = {
             table_palette_for("https://insurab.com/free-ai-courses-with-certificates/",
@@ -2408,7 +2408,7 @@ def qa_checklist_table(content, f=None):
         _detail = _pal["name"] + " " + _pal["accent"]
     except Exception as _exc:
         _colour_ok, _detail = False, str(_exc)
-    add("table: professional navy/teal/green/burgundy only, no purple/pastel",
+    add("table: professional navy/teal/green only, no purple/pastel",
         _colour_ok and "table_palette_for(" in src
         and "TABLE_PALETTES" in src, _detail)
     add("table: long title auto-fit/wrap, 2-3 balanced lines, no overflow",
