@@ -1738,7 +1738,7 @@ def _short_value(text, max_len=44):
     t = re.sub(r"\barticle\b", "guide", t, flags=re.I)
     if not t:
         return ""
-    for cand in [t] + [c.strip() for c in re.split(r";|,|\s+—\s+|\s+-\s+", t)]:
+    for cand in [t] + [c.strip() for c in re.split(r";|,(?!\d)|\s+—\s+|\s+-\s+", t)]:
         cand = cand.strip().rstrip(".")
         if cand and len(cand) <= max_len and not validate_line(cand, max_len):
             return cand
@@ -1840,7 +1840,8 @@ def _table_open_to(f, country):
         return "Learners worldwide"
     m = re.search(r"(citizens of [^,.;]+)", who, re.I)
     if m:
-        return _short_value(m.group(1).capitalize(), 44)
+        value = re.sub(r"(?i)^(citizens of) the ", r"\1 ", m.group(1))
+        return _short_value(value[0].upper() + value[1:], 44)
     return _short_value(who, 44)
 
 def _table_levels(level):
@@ -1863,6 +1864,39 @@ def _stipend_by_level(value, text, levels):
     if re.search(re.escape(amount) + r"[^.;]*bachelor[^.;]*master", text, re.I):
         return value + " (BSc, MSc)"
     return "From " + value
+
+def _is_award(f):
+    return type_of(f) == "programme" and bool(
+        re.search(r"\bawards?\b", f.get("Title", ""), re.I))
+
+def _award_top(f):
+    m = re.search(r"up to\s+([€$£]\s?\d[\d,]*\d)", f.get("TitleTail", ""), re.I)
+    return m.group(1) if m else ""
+
+def _award_rows(f, country):
+    """Awards: who, experience and prize, only as the article states them."""
+    rows = []
+    def add(label, value):
+        value = _short_value(value)
+        if value:
+            rows.append([label, value])
+    text = " ".join(f.get("Eligibility", []) + f.get("Benefits", []))
+    add("Organization", _org_short(f))
+    age = re.search(r"\baged (\d{1,2} to \d{1,2})\b", f.get("Level", ""), re.I)
+    add("Age", age.group(1) if age else "")
+    who = re.search(r"citizens of the (\d+) (\w+) member countries",
+                    f.get("Who can apply", ""), re.I)
+    add("Open To", f"{who.group(1)} {who.group(2)} countries" if who
+        else _table_open_to(f, country))
+    months = re.search(r"at least (\d+) months", text, re.I)
+    if months and "youth-led" in text.lower():
+        add("Experience", f"{months.group(1)}+ months on a youth-led project")
+    finalists = re.search(r"picks (\d+) finalists[^.]*?\breceives a ([€$£]\d[\d,]*\d)", text, re.I)
+    if finalists:
+        add("Finalists", f"{finalists.group(1)} finalists get {finalists.group(2)} each")
+    top = _award_top(f)
+    add("Prize", f"Up to {top}" if top else f.get("What it covers", ""))
+    return rows
 
 def _table_specific_rows(f, country):
     """Reference-style specific rows (Host/Level/Tuition/Stipend/
@@ -1887,7 +1921,11 @@ def _table_specific_rows(f, country):
         level = ", ".join(levels)
     elif "bachelor" in level.lower() and "student" in level.lower():
         level = "Bachelor’s students"
-    add("Level", level)
+    age = re.search(r"\baged (\d{1,2} to \d{1,2})\b", level, re.I)
+    if age:
+        add("Age", age.group(1))
+    else:
+        add("Level", level)
     # Tuition
     tuition = item_text("tuition")
     if tuition or re.search(r"tuition[- ]free|free tuition|tuition fee|"
@@ -1977,6 +2015,9 @@ def build_table_content(f):
     'fully funded' only when the article says so explicitly."""
     country, keyword = country_of(f), keyword_for(f)
     kind = type_of(f)
+    award = _is_award(f)
+    if award:
+        kind = "award"
     path = re.sub(r"^https?://[^/]+", "", URL or "").rstrip("/") or "/"
     blob = " ".join([f["Title"], f.get("Intro", ""),
                      f.get("What it covers", "")]
@@ -2019,6 +2060,8 @@ def build_table_content(f):
         add("Status", "Applications open"
             if f.get("Status", "").lower().startswith("open")
             else re.split(r"\s*\(", f.get("Status", ""))[0])
+    elif award:
+        rows = _award_rows(f, country)
     else:
         rows = _table_specific_rows(f, country)
     if len(rows) < 5:
@@ -2067,6 +2110,12 @@ def build_table_content(f):
         tag = ["Scholarships", list_month_year(f).title()]
         redline = f"{len(f['ListItems'])} deadlines \u2022 coverage varies"
         footer = "APPLY NOW & STUDY ABROAD!"
+    elif award:
+        tag = ["Youth" if "youth" in f["Title"].lower() else "Global", "Award"]
+        _n = re.search(r"(\d+) \w+ member countries", f.get("Who can apply", ""))
+        redline = "Award" + (f" \u2022 Open to {_n.group(1)} Countries" if _n else "")
+        _top = _award_top(f)
+        footer = f"APPLY NOW & WIN UP TO {_top}!" if _top else "APPLY NOW & WIN!"
     else:
         # Reference: flag + "Study in / <country>" left.
         tag = (["Study in", _country_display(country)] if country
@@ -2102,6 +2151,8 @@ def build_table_content(f):
                          "redline": redline, "title_lines": title_lines,
                          "rows": rows, "footer": footer,
                          "stat": big_number_for(f, hook)}}
+    if award:  # his table style: blue unless there is a reason not to
+        content["table"]["palette"] = "table-royal-navy"
     issues = validate_content(content)
     if issues:
         print("table text QA issues:", "; ".join(issues))
@@ -2187,7 +2238,8 @@ def validate_content(content):
                                "Allowance", "Housing", "Duration",
                                "Also Covers", "Open To", "Cost",
                                "Funding", "Certificate", "Benefits",
-                               "How to Apply", "Status", "Deadline"):
+                               "How to Apply", "Status", "Deadline",
+                               "Age", "Prize", "Finalists", "Experience"):
                     issues.append(f"table row label not standard: {txt!r}")
                 continue
             if txt and FILLER.search(txt):
@@ -2314,6 +2366,16 @@ def qa_checklist_table(content, f=None):
                 _issues.append(f"caption: article/guide/unprofessional: {line!r}")
     add("table: no truncated/duplicated/hedged/filler lines",
         not _issues, "; ".join(_issues))
+    if f:
+        money = r"(?:[€$£¥]|\b(?:CNY|RMB|HUF|JPY|KRW|USD|EUR|GBP|AED|QAR|SAR))\s?\d[\d,]*"
+        norm = lambda x: re.sub(r"\s", "", x).rstrip(",")
+        source = " ".join([f.get("Title", ""), f.get("TitleTail", ""),
+                           f.get("Intro", ""), f.get("What it covers", "")]
+                          + f.get("Benefits", []))
+        stated = {norm(x) for x in re.findall(money, source)}
+        wrong = [norm(x) for _k, v in rows for x in re.findall(money, v)
+                 if norm(x) not in stated]
+        add("table: every amount matches the article", not wrong, ", ".join(wrong))
     add("table: 5-7 rows, Deadline last (peach)",
         5 <= len(rows) <= 7 and rows[-1][0] == "Deadline", str(rows))
     add("table: row values short, one line, no wrap",
@@ -2426,6 +2488,9 @@ def qa_checklist_table(content, f=None):
                    and t.get("footer", "").startswith("APPLY NOW & "))
     elif f and is_list_article(f):
         _ref_ok = t.get("footer") == "APPLY NOW & STUDY ABROAD!"
+    elif f and _is_award(f):
+        _ref_ok = (t.get("footer", "").startswith("APPLY NOW & WIN")
+                   and t.get("tag", ["", ""])[1] == "Award")
     elif _country:
         _ref_ok = (t.get("tag") == ["Study in",
                                     _country_display(_country)]

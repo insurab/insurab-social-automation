@@ -130,6 +130,8 @@ def render_table_poster(f, content, outdir, country="", url=""):
     table = content["table"]
     palette = table_palette_for(url or f.get("ArticleUrl", ""),
                                 f.get("Title", ""))
+    palette = next((p for p in TABLE_PALETTES
+                    if p["name"] == table.get("palette")), palette)
     accent = palette["accent"]
     f["_palette"] = palette["name"]
     f["_palette_data"] = palette
