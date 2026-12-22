@@ -603,6 +603,8 @@ def _is_real_doc_chip(chip):
         return False
     if re.search(r"\b(mistake|finally|first|next|then|your work|by mistake)\b", low):
         return False
+    if re.search(r"\b(applicants?|students?|candidates?)$", low):
+        return False  # "Doctoral applicants" is a group of people, not a document
     if re.search(r"\b\w+ing\b", low) and not re.search(
             r"\b(motivation|covering|supporting)\b", low):
         return False  # gerund phrase = action/mistake, not a document
@@ -950,8 +952,24 @@ def _money_fact(f):
                   r"CHF|SEK|NOK|DKK)\s?([\d,]+(?:\.\d+)?)\s*"
                   r"(?:/|per |a )?(month|week|day|year)\b", blob, re.I)
     if not m:
+        # A named stipend wins over any other allowance (Stipendium
+        # Hungaricum: stipend HUF 43,700/month, housing allowance HUF 40,000).
+        full = " ".join([blob] + f.get("Benefits", []))
+        for sent in re.split(r"(?<=[.;])\s+", full):
+            if not re.search(r"\bstipend", sent, re.I) or not re.search(
+                    r"month", sent, re.I):
+                continue
+            # amount must sit right after the word stipend, not later in a
+            # list ("monthly stipend, dormitory or HUF 40,000 housing")
+            ms = re.search(r"stipend\w*:?\s{0,3}(?:of\s)?(CNY|RMB|HUF)\s?"
+                           r"([\d,]{3,})\b", sent, re.I)
+            if ms:
+                return f"{ms.group(1).upper()} {ms.group(2)} a month"
         m = re.search(r"\b(CNY|RMB|HUF)\s?([\d,]+)\b[^.]{0,40}"
                       r"(monthly|per month|a month|allowance)", blob, re.I)
+        if m and re.search(r"housing|accommodation|dormitor|rent|travel|pocket",
+                           m.group(0), re.I):
+            m = None  # never sell a housing/pocket allowance as the stipend
         if m:
             return f"{m.group(1).upper()} {m.group(2)} a month"
     if m:
@@ -978,10 +996,20 @@ def _money_fact(f):
 
 def type_of(f):
     blob = (f["Title"] + " " + f.get("Level", "")).lower()
-    for label in ("internship", "fellowship", "scholarship", "conference",
-                  "summer school", "exchange", "courses", "course"):
-        if label in blob:
-            return label
+    labels = ("internship", "fellowship", "scholarship", "conference",
+              "summer school", "exchange", "courses", "course")
+    # Title, then the intro's own name for it, before the level list:
+    # Stipendium Hungaricum's level mentions "(exchange) studies" but the
+    # intro calls it "the Stipendium Hungaricum Scholarship".
+    intro = re.sub(r"^\s*last checked:[^A-Z]*\d{4}\s*", "",
+                   f.get("Intro", ""), flags=re.I)[:220]
+    for src in (f["Title"] + " " + f.get("TitleTail", ""), intro,
+                f.get("Level", "")):
+        for label in labels:
+            if label in src.lower():
+                if label == "courses" and src is intro:
+                    continue
+                return label
     if "master" in blob:
         return "master's"
     if "phd" in blob or "doctoral" in blob:
@@ -3047,6 +3075,13 @@ def _caption_deadline(f):
                 r"Paris time|Japan time|UK time|local time|time zone)\b",
                 raw, re.I):
             raw = raw.rstrip(".") + " (time zone not stated)"
+        nom = nomination_date(f)
+        if nom:
+            # Keep the second date and actor separate (Stipendium Hungaricum:
+            # students 15 Jan 2027, sending partner nominations 28 Feb 2027).
+            nom_s = nom.strftime("%d %b %Y").lstrip("0")
+            if nom_s not in raw:
+                raw = raw.rstrip(".") + f". Nominations due: {nom_s}"
         return raw
     return "Not stated in the guide"
 
@@ -3163,7 +3198,12 @@ def caption(f, keyword):
         elif is_list_article(f):
             word = "scholarships"
         else:
-            word = re.sub(r"[^a-z]", "", type_of(f).lower()) or "opportunities"
+            _tw = re.search(r"\b(scholarship|fellowship|internship|course|"
+                            r"conference|summit|competition)s?\b",
+                            f.get("Title", "") + " " + f.get("TitleTail", "")
+                            + " " + f.get("Intro", "")[:200], re.I)
+            word = (_tw.group(1).lower() if _tw else
+                    re.sub(r"[^a-z]", "", type_of(f).lower()) or "opportunities")
             if word in ("bachelors", "masters", "phd", "programme"):
                 word = "opportunities"
             if not word.endswith("s"):
