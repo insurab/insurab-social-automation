@@ -54,6 +54,53 @@ async function tg(env, method, body) {
   return r.json();
 }
 
+// Telegram limits: photo/album caption 1024 characters, text message 4096.
+// JS string length counts some emoji as 2, so this check is on the safe side.
+export const CAPTION_LIMIT = 1024;
+const TEXT_LIMIT = 4096;
+
+// Split long text on line breaks so each part fits one Telegram message.
+export function splitText(text, limit = TEXT_LIMIT) {
+  const parts = [];
+  let cur = "";
+  for (const line of String(text || "").split("\n")) {
+    const next = cur ? cur + "\n" + line : line;
+    if (next.length <= limit) { cur = next; continue; }
+    if (cur) parts.push(cur);
+    let rest = line;
+    while (rest.length > limit) { parts.push(rest.slice(0, limit)); rest = rest.slice(limit); }
+    cur = rest;
+  }
+  if (cur) parts.push(cur);
+  return parts;
+}
+
+// Send all slides plus the full caption, and CHECK that Telegram accepted
+// every call. If the caption fits (1024), it rides on the first photo. If it
+// is longer, the slides go without a caption and the full caption follows as
+// its own message, with every line kept. Returns { ok, error }.
+export async function sendPost(env, chatId, imageUrls, caption) {
+  const text = String(caption || "");
+  const fits = text.length <= CAPTION_LIMIT;
+  const cap = fits && text ? { caption: text } : {};
+  let r;
+  if (!imageUrls || !imageUrls.length) return { ok: false, error: "no images" };
+  if (imageUrls.length === 1) {
+    r = await tg(env, "sendPhoto", { chat_id: chatId, photo: imageUrls[0], ...cap });
+  } else {
+    const media = imageUrls.slice(0, 10).map((u, i) => ({ type: "photo", media: u, ...(i === 0 ? cap : {}) }));
+    r = await tg(env, "sendMediaGroup", { chat_id: chatId, media });
+  }
+  if (!r || !r.ok) return { ok: false, error: `slides not sent: ${(r && r.description) || "no reply from Telegram"}` };
+  if (!fits) {
+    for (const part of splitText(text)) {
+      const m = await tg(env, "sendMessage", { chat_id: chatId, text: part, link_preview_options: { is_disabled: true } });
+      if (!m || !m.ok) return { ok: false, error: `caption not sent: ${(m && m.description) || "no reply from Telegram"}` };
+    }
+  }
+  return { ok: true, captionSeparate: !fits };
+}
+
 async function dispatchCreate(env, job) {
   // GitHub Actions workflow_dispatch: create-post.yml does the design work
   const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/create-post.yml/dispatches`, {
@@ -97,9 +144,14 @@ export default {
       if (!job) return new Response("no job", { status: 404 });
       job.status = "preview"; job.image_urls = image_urls; job.caption = caption;
       await env.QUEUE.put(`job:${job_id}`, JSON.stringify(job));
-      const media = image_urls.map((u, i) => ({ type: "photo", media: u, ...(i === 0 ? { caption } : {}) }));
-      if (media.length === 1) await tg(env, "sendPhoto", { chat_id: env.TELEGRAM_CHAT_ID, photo: image_urls[0], caption });
-      else await tg(env, "sendMediaGroup", { chat_id: env.TELEGRAM_CHAT_ID, media });
+      const sent = await sendPost(env, env.TELEGRAM_CHAT_ID, image_urls, caption);
+      if (!sent.ok) {
+        // Never show Yes/Skip for a preview Khalid could not see.
+        await env.QUEUE.delete(`job:${job_id}`);
+        await tg(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID,
+          text: `Preview failed. ${sent.error}. Nothing was queued. Caption length ${String(caption || "").length}, slides ${image_urls.length}.` });
+        return new Response(`TELEGRAM PREVIEW FAILED: ${sent.error} (caption ${String(caption || "").length} chars, ${image_urls.length} slides)`, { status: 502 });
+      }
       await tg(env, "sendMessage", {
         chat_id: env.TELEGRAM_CHAT_ID, text: "Queue this post?",
         reply_markup: { inline_keyboard: [[
@@ -107,7 +159,7 @@ export default {
           { text: "Skip", callback_data: `skip:${job_id}` },
         ]] },
       });
-      return new Response("ok");
+      return new Response(`ok: preview sent (${image_urls.length} slides, caption ${String(caption || "").length} chars${sent.captionSeparate ? ", caption sent as separate message" : ""})`);
     }
 
     if (url.pathname !== "/telegram") return new Response("Insurab social automation");
@@ -166,11 +218,9 @@ export default {
     const results = [];
     // Telegram channel
     try {
-      const media = job.image_urls.map((u, i) => ({ type: "photo", media: u, ...(i === 0 ? { caption: job.caption } : {}) }));
-      if (media.length === 1) await tg(env, "sendPhoto", { chat_id: env.TELEGRAM_CHANNEL, photo: job.image_urls[0], caption: job.caption });
-      else await tg(env, "sendMediaGroup", { chat_id: env.TELEGRAM_CHANNEL, media });
-      results.push("Telegram ok");
-    } catch (e) { results.push("Telegram failed"); }
+      const sent = await sendPost(env, env.TELEGRAM_CHANNEL, job.image_urls, job.caption);
+      results.push(sent.ok ? "Telegram ok" : `Telegram failed (${sent.error})`);
+    } catch (e) { results.push(`Telegram failed (${e.message})`); }
     // Facebook Page + Instagram via Meta Graph (tokens in secrets)
     if (env.META_PAGE_TOKEN && env.META_PAGE_ID) {
       try {
