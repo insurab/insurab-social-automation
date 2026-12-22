@@ -422,7 +422,9 @@ class V2:
     # ---- cover graphics
     def boarding_pass(self):
         P, f, m = self.P, self.f, self.meta
-        to = (self.country or "Abroad").upper()
+        many = re.search(r"\b(\d+\s+(?:regions|countries|continents|locations|cities))\b",
+                         un(f.get("Title", "") + " " + f.get("TitleTail", "")), re.I)
+        to = (self.country or (many.group(1) if many else "") or "Abroad").upper()
         raw = un(f.get("Level", "")).lower()
         parts = [a for k, a in (("bachelor", "BA"), ("master", "MA"), ("phd", "PhD"), ("doctor", "PhD")) if k in raw]
         parts = list(dict.fromkeys(parts))
@@ -436,7 +438,13 @@ class V2:
             dl = "Varies"
         if dl and len(dl) <= 13:
             fields.append(("DEADLINE", dl.title() if dl.isupper() else dl))
-        tp = un(m.get("type", "")); tp = tp[:1].upper() + tp[1:]
+        tp = un(m.get("type", ""))
+        if tp.lower() in ("bachelor's", "bachelor’s", "master's", "master’s", "phd"):
+            # level is shown in LEVEL; TYPE uses the article's own word
+            _t = un(f.get("Title", "") + " " + f.get("TitleTail", "") + " " + f.get("Level", "")).lower()
+            tp = ("research program" if "research" in _t and "program" in _t
+                  else "program" if re.search(r"\bprogram(me)?\b", _t) else "opportunity")
+        tp = tp[:1].upper() + tp[1:]
         if tp:
             fields.append(("TYPE", tp))
         big = self.c["slides"][0].get("big") or {}
@@ -457,7 +465,7 @@ class V2:
  <div style="display:grid;grid-template-columns:1fr 210px;background:#fff;border-radius:30px;box-shadow:0 30px 60px -20px rgba(0,0,0,.28);overflow:hidden;border:2px solid {P['line_light']}">
   <div style="padding:30px 36px 28px;color:{P['ink']}">
    <div style="display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:19px;letter-spacing:3px;color:{P['acc']}">
-     <span>{html.escape(un(m.get('type','scholarship')).upper())} PASS</span><span style="color:{P['ink']};opacity:.5">INSURAB</span></div>
+     <span>{html.escape(tp.upper() if tp else 'OPPORTUNITY')} PASS</span><span style="color:{P['ink']};opacity:.5">INSURAB</span></div>
    <div style="display:flex;align-items:center;gap:22px;margin:18px 0 20px">
      <div><div style="font-weight:700;font-size:19px;letter-spacing:2.5px;opacity:.55">FROM</div>
           <div style="font-variation-settings:'opsz' 32;font-weight:900;font-size:56px;letter-spacing:-1.5px">YOU</div></div>

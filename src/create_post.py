@@ -776,9 +776,27 @@ def country_of(f):
     if m:
         return m.group(1).strip()
     blob = (f["Title"] + " " + f.get("Host", "") + " " + f.get("Intro", "")).lower()
-    for name in sorted(COUNTRY_THEME, key=len, reverse=True):
+    # Several countries/regions (Amgen: "host universities in Asia, Europe,
+    # the US and Canada"; title "3 Regions") -> no single country. Picking
+    # the first match put "TO CANADA" on a 3-region programme.
+    head = (f["Title"] + " " + f.get("TitleTail", "")).lower()
+    if re.search(r"\b\d+\s+(regions|countries|continents|locations|cities)\b"
+                 r"|\b(worldwide|multiple countries|several countries)\b", head):
+        return ""
+    alias = {"united kingdom": "uk", "united states": "usa", "the us": "usa",
+             "united arab emirates": "uae", "south korea": "korea", "türkiye": "turkey"}
+    names = list(COUNTRY_THEME) + ["the us", "asia", "africa", "latin america",
+                                   "middle east", "north america", "oceania"]
+    found = []
+    for name in sorted(names, key=len, reverse=True):
         if re.search(rf"\b{re.escape(name)}\b", blob):
-            return name.title()
+            key = alias.get(name, name)
+            if key not in found and not any(key in x for x in found):
+                found.append(key)
+    if len(found) > 1:
+        return ""
+    if found and found[0] in COUNTRY_THEME:
+        return found[0].title() if len(found[0]) > 3 else found[0].upper()
     return ""
 
 def short_date(s):
@@ -955,6 +973,14 @@ def hook_candidates(f, country, level_word):
     place = (country or "").lower().replace("south korea", "korea")
     place = "the usa" if place == "usa" else place
     kind = type_of(f)
+    if kind in ("bachelor's", "master's", "phd"):
+        # a degree level is not a noun for the hook; use the article's own
+        # word ("Amgen Scholars Program | Summer Research" -> research program)
+        _t = (f["Title"] + " " + f.get("TitleTail", "") + " " + f.get("Level", "")).lower()
+        kind = ("research program" if "research" in _t and "program" in _t
+                else "research programme" if "research" in _t and "programme" in _t
+                else "program" if re.search(r"\bprogram\b", _t)
+                else "opportunity")
     money = _money_fact(f)
     money_short = money.split(" a ")[0].replace(" million", "m") if money else ""
     conditional = bool(re.search(r"partial|nominat|merit basis|funding availability limits|tuition[^.]{0,40}up to|up to [\d,]+ [a-z]{3} per semester", blob))
@@ -1065,10 +1091,11 @@ def hook_candidates(f, country, level_word):
         identities.append("phd")
     if re.search(r"bachelor|undergraduate", level_blob) and kind != "internship":
         identities.append("bachelor's")
-    if identities and place:
+    if identities:
         who = " and ".join(identities[:2])
         out.append(("identity",
-                    f"{who} students: {place} {kind} for [[you]].",
+                    (f"{who} students: {place} {kind} for [[you]]." if place
+                     else f"{who} students: this {kind} is for [[you]]."),
                     payoff + "." if payoff else "check eligibility and dates.",
                     money_short or who.split()[0],
                     "a month" if money and "month" in money else "students"))
@@ -1079,11 +1106,21 @@ def hook_candidates(f, country, level_word):
                     (f"in {place}. " if place else "")
                     + (payoff + "." if payoff else "check if your country is listed."),
                     num.group(1), "countries"))
-    if days is not None and 8 <= days <= 60 and place:
+    reg = re.search(r"\b(\d+)\s+(regions|countries|continents)\b",
+                    (f["Title"] + " " + f.get("TitleTail", "")), re.I)
+    if reg and not place and not num:
+        # verified from the title ("Summer Research in 3 Regions")
+        out.append(("number-countries",
+                    f"[[{reg.group(1)} {reg.group(2).lower()}]] host this {kind}.",
+                    payoff + "." if payoff else "check where you can apply.",
+                    reg.group(1), reg.group(2).lower()))
+    if days is not None and 8 <= days <= 60:
+        # no single country (multi-region programmes): never name one
+        where = f"in {place}. " if place else ""
         out.append(("countdown",
                     f"[[{days} days]] left for this {kind}.",
-                    (f"in {place}. " + payoff + "." if payoff
-                     else f"in {place}. deadline {dl_short}."),
+                    (where + payoff + "." if payoff
+                     else where + f"deadline {dl_short}."),
                     str(days), "days left"))
     if tuition_covered and place:
         out.append(("stop-paying",
@@ -1138,9 +1175,10 @@ def hook_candidates(f, country, level_word):
                     payoff + "." if payoff else "check who qualifies.",
                     money_short or "tuition",
                     "a month" if money and "month" in money else "waived"))
-    if is_open and place:
+    if is_open:
         out.append(("open",
-                    f"{kind} in {place}: applications [[open]].",
+                    (f"{kind} in {place}: applications [[open]]." if place
+                     else f"this {kind}: applications [[open]]."),
                     payoff + "." if payoff else f"deadline {dl_short}." if dl_short else "check the deadline and documents.",
                     "apply", "now"))
     if place:
@@ -2948,7 +2986,7 @@ def _caption_org(f):
     host = re.sub(r"\s+", " ", f.get("Host", "")).strip()
     # "UNESCO and the Government of China, at selected Chinese
     # universities" -> credit the organisations, not the venue tail.
-    host = re.split(r",\s+at\s+|\s+at selected\s+|,\s+for\s+", host, flags=re.I)[0].strip()
+    host = re.split(r",\s+at\s+|\s+at selected\s+|,\s+for\s+|,\s+with\s+", host, flags=re.I)[0].strip()
     if host:
         return _caption_text(host, 90).rstrip(".")
     blob = f.get("Title", "") + " " + f.get("Intro", "")
@@ -3056,6 +3094,8 @@ def caption(f, keyword):
             word = "scholarships"
         else:
             word = re.sub(r"[^a-z]", "", type_of(f).lower()) or "opportunities"
+            if word in ("bachelors", "masters", "phd", "programme"):
+                word = "opportunities"
             if not word.endswith("s"):
                 word += "s"
         tags.append("#" + word + year)
