@@ -2869,7 +2869,9 @@ def _caption_not_covered(f):
                 items.append(sent)
     if items:
         # Keep the caption readable: first two explicit exclusions.
-        return " ".join(items[:1] if is_list_article(f) else items[:2])
+        picked = items[:1] if is_list_article(f) else items[:2]
+        picked = [picked[0]] + [x[:1].upper() + x[1:] for x in picked[1:]]
+        return " ".join(picked)
     blob = " ".join([f.get("What it covers", ""), f.get("Intro", "")]
                     + f.get("Benefits", [])).lower()
     if "partially free" in blob:
@@ -2946,7 +2948,7 @@ def _caption_org(f):
     host = re.sub(r"\s+", " ", f.get("Host", "")).strip()
     # "UNESCO and the Government of China, at selected Chinese
     # universities" -> credit the organisations, not the venue tail.
-    host = re.split(r",\s+at\s+|\s+at selected\s+", host, flags=re.I)[0].strip()
+    host = re.split(r",\s+at\s+|\s+at selected\s+|,\s+for\s+", host, flags=re.I)[0].strip()
     if host:
         return _caption_text(host, 90).rstrip(".")
     blob = f.get("Title", "") + " " + f.get("Intro", "")
@@ -2956,9 +2958,20 @@ def _caption_org(f):
             return name
     return "the provider listed"
 
+CAPTION_GAPS = [1, 2, 6, 8, 9]  # blank line after these content lines
+
 def _caption_structure_ok(cap, keyword):
-    lines = (cap or "").splitlines()
+    raw = (cap or "").splitlines()
+    lines = [l for l in raw if l.strip()]
     if len(lines) != 10:
+        return False
+    # exact layout: one blank line between sections, nowhere else
+    expect, n = [], 0
+    for i, l in enumerate(lines, 1):
+        expect.append(l)
+        if i in CAPTION_GAPS:
+            expect.append("")
+    if raw != expect:
         return False
     prefixes = ["🎓 ", None, "🎓 Level: ", "💰 Funding: ",
                 "🌍 Eligibility: ", "📅 Deadline: ",
@@ -2985,7 +2998,14 @@ def caption(f, keyword):
     tail = _caption_text(f.get("TitleTail", ""), 80)
     if tail and tail.lower() not in title.lower():
         title = f"{title} | {tail}"
-    intro = complete_sentence(f.get("Intro", ""), 240) \
+    # Drop the "Last checked: <date>" lead and never use a cut-off
+    # intro (WP REST excerpts end mid-sentence: "... for bachelor's,").
+    _intro_src = re.sub(r"^\s*Last checked:?\s*\d{1,2}\s+\w+\s+20\d{2}\.?\s*", "",
+                        html.unescape(f.get("Intro", "") or ""), flags=re.I)
+    intro = complete_sentence(_intro_src, 240)
+    if intro and not re.search(r"[.!?]$", intro.strip()):
+        intro = ""
+    intro = intro \
         or _caption_sentence(f.get("What it covers", ""), 200) \
         or "Full details are in the guide."
     intro = re.sub(r"\barticles\b", "guides", intro, flags=re.I)
@@ -3045,7 +3065,11 @@ def caption(f, keyword):
         f"are subject to official terms.",
         " ".join(tags),
     ]
-    return "\n".join(lines)
+    # Blank line between sections (Khalid, 22 Dec 2026: "no gaps"):
+    # title / intro / Level-Funding-Eligibility-Deadline / link+comment /
+    # credit / hashtags. Same 10 lines, same order, never merged.
+    groups = [lines[0:1], lines[1:2], lines[2:6], lines[6:8], lines[8:9], lines[9:10]]
+    return "\n\n".join("\n".join(g) for g in groups)
 
 def render_carousel(f, outdir="out", style="carousel"):
     import subprocess
