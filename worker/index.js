@@ -131,7 +131,7 @@ export default {
     if (url.pathname === "/preview-ready" && req.method === "POST") {
       if (req.headers.get("x-callback-secret") !== env.CALLBACK_SECRET)
         return new Response("no", { status: 401 });
-      const { job_id, images_b64, caption } = await req.json();
+      const { job_id, images_b64, caption, palette } = await req.json();
       const image_urls = [];
       for (let i = 0; i < images_b64.length; i++) {
         const bin = atob(images_b64[i]);
@@ -152,6 +152,7 @@ export default {
           text: `Preview failed. ${sent.error}. Nothing was queued. Caption length ${String(caption || "").length}, slides ${image_urls.length}.` });
         return new Response(`TELEGRAM PREVIEW FAILED: ${sent.error} (caption ${String(caption || "").length} chars, ${image_urls.length} slides)`, { status: 502 });
       }
+      if (palette) await env.QUEUE.put("last_palette", String(palette).slice(0, 20));
       await tg(env, "sendMessage", {
         chat_id: env.TELEGRAM_CHAT_ID, text: "Queue this post?",
         reply_markup: { inline_keyboard: [[
@@ -162,6 +163,12 @@ export default {
       return new Response(`ok: preview sent (${image_urls.length} slides, caption ${String(caption || "").length} chars${sent.captionSeparate ? ", caption sent as separate message" : ""})`);
     }
 
+    // Colour of the last preview (so the next one picks a different colour)
+    if (url.pathname === "/last-style") {
+      if (req.headers.get("x-callback-secret") !== env.CALLBACK_SECRET)
+        return new Response("no", { status: 401 });
+      return new Response((await env.QUEUE.get("last_palette")) || "");
+    }
     // GitHub Action failed or got stuck: tell Khalid why, queue nothing
     if (url.pathname === "/job-failed" && req.method === "POST") {
       if (req.headers.get("x-callback-secret") !== env.CALLBACK_SECRET)
