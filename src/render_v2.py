@@ -34,6 +34,10 @@ PALETTES = {
     "ocean":   dict(paper="#EFF2F1", ink="#0C1C24", deep="#0B3448", acc="#0F6E99", gold="#F5C04F", tint="#D5E8F0"),
     "burgundy": dict(paper="#F5EFE8", ink="#1F1216", deep="#5C1428", acc="#A3223F", gold="#E8B85C", tint="#F2DCE0"),
 }
+# Sister colour used when the last preview had the same colour.
+PALETTE_ALT = {"lacquer": "terra", "terra": "burgundy", "burgundy": "lacquer",
+               "teal": "ocean", "ocean": "teal", "navy": "indigo",
+               "indigo": "royal", "royal": "navy", "forest": "teal"}
 COUNTRY_STYLE = {  # country -> (palette, motif)
     "china": ("lacquer", "cloud"), "japan": ("indigo", "wave"), "korea": ("ocean", "wave"),
     "south korea": ("ocean", "wave"), "taiwan": ("lacquer", "cloud"), "hong kong": ("lacquer", "cloud"),
@@ -95,6 +99,10 @@ def choose_style(f, country, meta, url):
         motif = "laurel" if meta.get("type") not in ("courses", "course") else "circuit"
     if meta.get("is_course") and motif not in ("circuit",):
         motif = "circuit" if "ai" in title.split() else motif
+    # Never the same colour two previews in a row: keep the motif (China
+    # keeps its clouds) but switch to a sister colour.
+    if meta.get("avoid_palette") == pal:
+        pal = PALETTE_ALT[pal]
     p = dict(PALETTES[pal]); p["name"] = pal
     p["line_light"] = _rgba(p["ink"], .13)
     return p, motif

@@ -3249,7 +3249,8 @@ def render_carousel(f, outdir="out", style="carousel"):
             "is_list": is_list_article(f), "is_course": is_course_list(f),
             "course_counts": course_counts(f) if is_course_list(f) else None,
             "list_dates": list_item_dates(f) if is_list_article(f) else [],
-            "today": today_dubai()}
+            "today": today_dubai(),
+            "avoid_palette": last_palette()}
     files = render_v2(f, content, outdir, country_of(f), URL, style, meta)
     report = qa_report(content, f); print(report)
     with open(os.path.join(outdir, "slide-text.txt"), "w") as fh:
@@ -3304,6 +3305,19 @@ def render_table(f, outdir="out"):
         fh.write(report + "\n")
     return files, content, keyword
 
+def last_palette():
+    """Colour of the last preview, kept by the Worker, so two previews in
+    a row never share a colour. Any problem -> no preference (never blocks)."""
+    try:
+        req = urllib.request.Request(
+            os.environ["WORKER_URL"].rstrip("/") + "/last-style",
+            headers={"x-callback-secret": os.environ["CALLBACK_SECRET"]})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            name = r.read().decode().strip()
+        return name if re.fullmatch(r"[a-z]{3,12}", name) else None
+    except Exception:
+        return None
+
 def main():
     f = facts(fetch(URL))
     if f.get("Status", "").lower().startswith("closed"):
@@ -3329,7 +3343,9 @@ def main():
         Image.open(x).convert("RGB").save(y, quality=92); jpgs.append(y)
     images = [base64.b64encode(open(y, "rb").read()).decode() for y in jpgs]
     req = urllib.request.Request(os.environ["WORKER_URL"].rstrip("/") + "/preview-ready",
-        data=json.dumps({"job_id": JOB, "images_b64": images, "caption": caption(f, keyword)}).encode(),
+        data=json.dumps({"job_id": JOB, "images_b64": images, "caption": caption(f, keyword),
+                         "palette": (f["_graphic"].get("palette", "")
+                                     if isinstance(f.get("_graphic"), dict) else "")}).encode(),
         headers={"content-type": "application/json", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
                  "x-callback-secret": os.environ["CALLBACK_SECRET"]})
     print(urllib.request.urlopen(req, timeout=30).read().decode())
