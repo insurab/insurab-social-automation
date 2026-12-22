@@ -162,6 +162,21 @@ export default {
       return new Response(`ok: preview sent (${image_urls.length} slides, caption ${String(caption || "").length} chars${sent.captionSeparate ? ", caption sent as separate message" : ""})`);
     }
 
+    // GitHub Action failed or got stuck: tell Khalid why, queue nothing
+    if (url.pathname === "/job-failed" && req.method === "POST") {
+      if (req.headers.get("x-callback-secret") !== env.CALLBACK_SECRET)
+        return new Response("no", { status: 401 });
+      const { job_id, reason, url: articleUrl, style, run_url } = await req.json();
+      const job = JSON.parse(await env.QUEUE.get(`job:${job_id}`) || "null");
+      if (job && (job.status === "preview" || job.status === "queued"))
+        return new Response("ignored: preview already sent");
+      if (job) await env.QUEUE.delete(`job:${job_id}`);
+      const text = `Preview not created. Nothing was queued.\n\n/${style || "?"} ${articleUrl || ""}\n\n${reason || "No reason given."}\n\nRun log: ${run_url || "-"}`;
+      const m = await tg(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID,
+        text: text.slice(0, 4000), link_preview_options: { is_disabled: true } });
+      return new Response(m && m.ok ? "ok: failure reported" : "telegram failed", { status: m && m.ok ? 200 : 502 });
+    }
+
     if (url.pathname !== "/telegram") return new Response("Insurab social automation");
     const update = await req.json();
 
