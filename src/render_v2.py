@@ -55,12 +55,36 @@ COUNTRY_STYLE = {  # country -> (palette, motif)
 }
 PALETTE_ORDER = list(PALETTES)
 
+# Subject of the opportunity -> its own designed motif (Khalid's rule:
+# every graphic relates to the subject). Checked on title, level and host
+# only, in this order, so a passing word in the body cannot trigger it.
+SUBJECTS = (
+    ("medical", r"\b(medic\w*|health|nursing|pharma\w*|clinical|biomedical|hospital|surgery|dental|public health)\b"),
+    ("scales", r"\b(law|legal|human rights|justice|judicial|llm)\b"),
+    ("gear", r"\b(engineer\w*|robotic\w*|mechanical|electrical|civil engineering|aerospace|manufacturing)\b"),
+    ("chart", r"\b(business|mba|finance|economics?|entrepreneur\w*|management|marketing|accounting|banking)\b"),
+    ("leaf", r"\b(climate|environment\w*|sustainab\w*|renewable|energy|agricultur\w*|green|biodiversity|ocean)\b"),
+    ("atom", r"\b(research|science|scientific|physics|chemistry|biology|biotech\w*|laboratory|lab|stem|cern)\b"),
+)
+SUBJECT_PALETTE = {"medical": "ocean", "scales": "burgundy", "gear": "navy", "chart": "forest",
+                   "leaf": "teal", "atom": "indigo"}
+
+def subject_of(f):
+    blob = " ".join(str(f.get(k, "")) for k in ("Title", "TitleTail", "Level", "Host")).lower()
+    for motif, rx in SUBJECTS:
+        if re.search(rx, blob):
+            return motif
+    return None
+
 def choose_style(f, country, meta, url):
     title = (f.get("Title", "") + " " + f.get("TitleTail", "")).lower()
     if meta.get("is_list"):
         pal, motif = "navy", "globe"
     elif re.search(r"\b(ai|data|coding|python|machine learning|cyber|software|cloud computing)\b", title):
         pal, motif = "teal", "circuit"
+    elif subject_of(f):
+        motif = subject_of(f)
+        pal = SUBJECT_PALETTE[motif]
     elif re.search(r"\berasmus\b|\beuropean\b|\beu\b", title):
         pal, motif = "royal", "stars"
     elif (country or "").lower() in COUNTRY_STYLE:
@@ -149,6 +173,12 @@ def _star(cx, cy, r1, r2, n=5, rot=-90):
     return " ".join(pts)
 
 MOTIF = {
+ "medical": '<g fill="none" stroke="C" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"><path d="M80 20h40v40h40v40h-40v40H80v-40H40V60h40z"/><path d="M6 175h54l12-26 16 46 14-36 10 16h82"/></g>',
+ "gear": '<g fill="none" stroke="C" stroke-width="5" stroke-linejoin="round"><polygon points="128.0,90.0 141.2,99.7 139.0,109.2 122.8,111.8 118.8,118.2 123.8,133.8 116.4,140.2 101.8,132.8 94.8,135.7 89.7,151.2 80.0,152.0 72.5,137.4 65.2,135.7 51.9,145.2 43.6,140.2 46.1,123.9 41.2,118.2 24.8,118.1 21.0,109.2 32.6,97.5 32.0,90.0 18.8,80.3 21.0,70.8 37.2,68.2 41.2,61.8 36.2,46.2 43.6,39.8 58.2,47.2 65.2,44.3 70.3,28.8 80.0,28.0 87.5,42.6 94.8,44.3 108.1,34.8 116.4,39.8 113.9,56.1 118.8,61.8 135.2,61.9 139.0,70.8 127.4,82.5"/><circle cx="80" cy="90" r="20"/><polygon points="187.0,158.0 195.3,165.4 193.1,172.5 182.1,174.1 178.5,178.5 179.1,189.6 172.5,193.1 163.7,186.4 158.0,187.0 150.6,195.3 143.5,193.1 141.9,182.1 137.5,178.5 126.4,179.1 122.9,172.5 129.6,163.7 129.0,158.0 120.7,150.6 122.9,143.5 133.9,141.9 137.5,137.5 136.9,126.4 143.5,122.9 152.3,129.6 158.0,129.0 165.4,120.7 172.5,122.9 174.1,133.9 178.5,137.5 189.6,136.9 193.1,143.5 186.4,152.3"/><circle cx="158" cy="158" r="12"/></g>',
+ "chart": '<g fill="none" stroke="C" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 185h170"/><path d="M45 185v-40M85 185v-70M125 185v-55M165 185v-100"/><path d="M30 120 75 80l35 22 70-70"/><path d="M150 30h30v30"/></g>',
+ "scales": '<g fill="none" stroke="C" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M100 22v150M62 178h76M38 52h124"/><circle cx="100" cy="22" r="7"/><path d="M38 52 16 112h44zM162 52l-22 60h44z"/><path d="M16 112a22 12 0 0 0 44 0M140 112a22 12 0 0 0 44 0"/></g>',
+ "leaf": '<g fill="none" stroke="C" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M28 178C28 92 84 42 178 34c-4 92-58 144-150 144z"/><path d="M28 178C78 128 118 90 160 52"/><circle cx="52" cy="48" r="20"/><path d="M52 14v10M52 72v10M18 48h10M76 48h10"/></g>',
+ "atom": '<g fill="none" stroke="C" stroke-width="5"><ellipse cx="100" cy="100" rx="88" ry="32"/><ellipse cx="100" cy="100" rx="88" ry="32" transform="rotate(60 100 100)"/><ellipse cx="100" cy="100" rx="88" ry="32" transform="rotate(120 100 100)"/></g><circle cx="100" cy="100" r="13" fill="C"/>',
  "cloud": ('<g fill="none" stroke="C" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">'
            f'<path d="{_spiral(105,95,52,1.35,_m.pi*0.95,1)}"/><path d="{_spiral(162,112,30,1.25,_m.pi*0.1,-1)}"/>'
            f'<path d="{_spiral(48,118,24,1.2,_m.pi*1.9,-1)}"/><path d="M24 150 C60 150 70 150 105 150 S170 150 196 142"/>'
@@ -175,6 +205,12 @@ MOTIF = {
             + '</g>'),
 }
 STRIP = {
+ "medical": '<path d="M10 6h6v6h6v6h-6v6h-6v-6H4v-6h6z" transform="scale(.75) translate(4 -1)" fill="C"/>',
+ "gear": '<circle cx="13" cy="11" r="5" fill="none" stroke="C" stroke-width="2.4" stroke-dasharray="2.2 1.8"/>',
+ "chart": '<path d="M5 17V12M11 17V8M17 17V10" stroke="C" stroke-width="2.4" stroke-linecap="round"/>',
+ "scales": '<path d="M13 4v13M7 7h12" stroke="C" stroke-width="2" stroke-linecap="round"/>',
+ "leaf": '<path d="M6 17C6 10 10 6 19 5c0 7-4 12-13 12z" fill="C"/>',
+ "atom": '<ellipse cx="13" cy="11" rx="8" ry="3" fill="none" stroke="C" stroke-width="1.6"/><circle cx="13" cy="11" r="2" fill="C"/>',
  "cloud": '<path d="M2 14h8v-8h8v8h8" fill="none" stroke="C" stroke-width="2"/>',
  "wave": '<path d="M0 16a6.5 6.5 0 0 1 13 0a6.5 6.5 0 0 1 13 0" fill="none" stroke="C" stroke-width="2"/>',
  "stars": f'<polygon points="{_star(13, 11, 6, 2.6)}" fill="C"/>',
@@ -187,8 +223,16 @@ STRIP = {
 # ------------------------------------------------------------- text tools
 def _cased_words(f, country):
     """Proper-case dictionary from verified sources (title, host, country)."""
-    src = " ".join(str(f.get(k, "")) for k in ("Title", "TitleTail", "Host", "Level")) + " " + (country or "")
+    # Title/TitleTail are Title Case ("Up to Full Tuition"), so only their
+    # acronyms/mixed-case words count (CNY, PhD, UBC). Proper nouns come from
+    # sentence-case text, where a capital mid-sentence means a real name.
     words = {}
+    for w in re.findall(r"[A-Za-z][A-Za-z'’\-]*", html.unescape(" ".join(str(f.get(k, "")) for k in ("Title", "TitleTail")))):
+        if len(w) > 1 and (w.isupper() or any(c.isupper() for c in w[1:])):
+            words.setdefault(w.lower(), w)
+    sent = ". ".join(str(f.get(k, "")) for k in ("Intro", "Host", "Level", "What it covers", "Who can apply"))
+    sent = re.sub(r"(^|[.!?:]\s+)[A-Z]\w*", " ", html.unescape(sent))  # drop sentence-start words
+    src = sent + " " + (country or "")
     common = {"month", "months", "year", "years", "week", "weeks", "day", "days", "scholarship", "scholarships",
               "fellowship", "fellowships", "internship", "internships", "course", "courses", "program", "programme",
               "programs", "programmes", "study", "free", "funded", "fully", "apply", "deadline", "deadlines", "guide",
@@ -209,7 +253,7 @@ def proper_case(text, words):
     def fix(m):
         w = m.group(0); return words.get(w.lower(), w)
     t = re.sub(r"[A-Za-z][A-Za-z'’\-]*", fix, text or "")
-    t = re.sub(r"(^|[.!?]\s+|\[\[)([a-z])", lambda m: m.group(1) + m.group(2).upper(), t.strip())
+    t = re.sub(r"(^|[.!?]\s+)(\[\[)?([a-z])", lambda m: m.group(1) + (m.group(2) or "") + m.group(3).upper(), t.strip())
     return t
 
 def accent_html(text):
@@ -392,12 +436,15 @@ class V2:
             dl = "Varies"
         if dl and len(dl) <= 13:
             fields.append(("DEADLINE", dl.title() if dl.isupper() else dl))
-        tp = un(m.get("type", "")).title()
+        tp = un(m.get("type", "")); tp = tp[:1].upper() + tp[1:]
         if tp:
             fields.append(("TYPE", tp))
         big = self.c["slides"][0].get("big") or {}
         stub_v = html.escape(un(big.get("value", "")))
-        if len(stub_v) > 6 and " " in stub_v:
+        if not re.search(r"\d", un(big.get("value", ""))):
+            big = {"value": "", "label": ""}
+            stub_v = icon("cap", 86, 1.8, "#fff")
+        if not stub_v.startswith("<svg") and len(stub_v) > 6 and " " in stub_v:
             stub_v = stub_v.replace(" ", "<br>", 1)
         stub_k = html.escape(un(big.get("label", "")).upper())
         if dl == "Varies" and "days" in stub_k.lower():
