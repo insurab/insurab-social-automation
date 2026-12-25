@@ -450,6 +450,8 @@ def facts(page):
                      "the table below")))
     # Earliest real intro paragraph wins (list articles open with a
     # >320-char intro; the old picker landed on a later warning).
+    # /news: full intro paragraphs (the REST excerpt is cut mid-sentence)
+    out["IntroParas"] = [p for p in intro[:15] if _intro_ok(p, 1200)][:4]
     out["Intro"] = next((p for p in intro[:15] if _intro_ok(p, 560)), "") \
         or next((p for p in intro if _intro_ok(p, 320)), "")
     return out
@@ -2169,7 +2171,446 @@ def build_table_content(f):
     return content, keyword
 
 
+# ------------------------------------------------------------------ /news
+# Single "news style" poster (Khalid 26 Dec 2026): flag, blue title,
+# black subtitle, one-line intro, Overview bullets + red Deadline,
+# Benefits checks, How to Apply box, Opportunities Arena footer.
+# Facts come from the same verified extractors as /table.
+NEWS_BENEFIT_LABELS = ("Tuition", "Stipend", "Allowance", "Housing",
+                       "Also Covers", "Funding", "Certificate", "Cost",
+                       "Prize", "Finalists", "Duration", "Benefits")
+_DOMAIN = re.compile(r"\b[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|edu|gov|int|ai|"
+                     r"io|uk|ca|hu|de|fr|jp|cn|kr|sg|ae|sa|eu|info)\b(?:/\S*)?",
+                     re.I)
+
+def _news_clean(text):
+    t = re.sub(r"\s+", " ", html.unescape(str(text or ""))).strip()
+    t = re.sub(r"\b(?:at|on|via|through)\s+(?:the\s+)?" + _DOMAIN.pattern, "",
+               t, flags=re.I)
+    t = _DOMAIN.sub("", t)
+    return re.sub(r"\s+([,.;])", r"\1", re.sub(r"\s{2,}", " ", t)).strip(" ,;")
+
+_NEWS_BADEND = {"a", "an", "the", "of", "for", "to", "and", "or", "with", "from",
+                "is", "are", "free", "by", "at", "in", "on", "as", "who", "that"}
+
+def _news_shorten(sent, max_len):
+    """Shorten one sentence at a clause boundary; never a cut phrase."""
+    sent = sent.strip().rstrip(".!?")
+    sent = re.sub(r",\s+also (?:called|known as) [^,]+,", "", sent)
+    sent = re.sub(r"\s*\([^)]{0,60}\)", "", sent) if len(sent) > max_len else sent
+    ok = lambda t: (len(t) <= max_len - 1 and len(t.split()) >= 6 and
+                    t.split()[-1].lower().strip(",;") not in _NEWS_BADEND and
+                    t.count("(") == t.count(")"))
+    if ok(sent) or (len(sent) <= max_len - 1 and len(sent.split()) >= 4):
+        return sent + "."
+    for pat in (r"\s(?:who|which|that|for anyone|for people|so|because|while|"
+                r"where|after|before)\s", r"\s(?:with|for)\s", r",\s"):
+        best = ""  # clause words first; a comma may sit inside a list
+        for m in re.finditer(pat, sent):
+            cand = sent[:m.start()].strip(" ,;")
+            if ok(cand) and len(cand) > len(best):
+                best = cand
+        if best:
+            return best + "."
+    return ""
+
+def _news_sentence(text, max_len):
+    """First complete sentence, shortened at a clause boundary if long."""
+    t = _news_clean(re.sub(r"^\s*last checked:?\s*\d{1,2}\s+\w+\s+\d{4}\s*",
+                           "", str(text or ""), flags=re.I))
+    if not t:
+        return ""
+    first = re.split(r"(?<=[a-z0-9)][.!?])\s+(?=[A-Z])", t)[0].strip()
+    out = _news_shorten(first, max_len)
+    return out if out and not validate_line(out, max_len) else ""
+
+def _news_levels(f):
+    low = f.get("Level", "").lower()
+    out = []
+    if "bachelor" in low or "undergrad" in low:
+        out.append("BACHELOR'S")
+    if "master" in low:
+        out.append("MASTER'S")
+    if "phd" in low or "doctor" in low:
+        out.append("PHD")
+    if len(out) > 1:
+        return ", ".join(out[:-1]) + " & " + out[-1]
+    return out[0] if out else ""
+
+def _news_subtitle(f, rows, blob, kind):
+    labels = {r[0] for r in rows}
+    if is_course_list(f):
+        if is_single_course(f):
+            cert = any(r[0] == "Certificate" and "free" in r[1].lower()
+                       for r in rows)
+            return "FREE ONLINE COURSE" + (" + CERTIFICATE" if cert else "")
+        total, cred = course_counts(f)
+        if total and cred:
+            return f"{total} COURSES. {cred} FREE CERTIFICATES"
+        return f"{total} FREE COURSES" if total else "FREE ONLINE COURSES"
+    if is_list_article(f):
+        return f"{len(f['ListItems'])} PROGRAMS, DEADLINES INSIDE"
+    if _is_award(f):
+        top = _award_top(f)
+        return f"WIN UP TO {top.upper()}" if top else "INTERNATIONAL AWARD"
+    lv = _news_levels(f)
+    undergrad = re.search(r"undergrad", f.get("Level", "") + " " +
+                          f.get("Who can apply", ""), re.I)
+    if re.search(r"fellowship|internship|volunteer|exchange|research|conference|summit",
+                 kind) and "summer research" not in kind:
+        noun = kind.upper()
+        if "summer" in f["Title"].lower() and "SUMMER" not in noun:
+            noun = "SUMMER " + noun
+        lead = ("FULLY FUNDED " if "fully funded" in blob else
+                "PAID " if "Stipend" in labels else "")
+        out = lead + noun
+        if undergrad and len(out) <= 24:
+            out += " FOR UNDERGRADS"
+        return out
+    if "summer research" in kind:
+        lead = "PAID SUMMER RESEARCH" if "Stipend" in labels else "SUMMER RESEARCH"
+        return lead + (" FOR UNDERGRADS" if lv == "BACHELOR'S" else "")
+    what = lv or kind.upper()
+    if "fully funded" in blob:
+        return f"FULLY FUNDED {what}"
+    if "Tuition" in labels and ({"Stipend", "Allowance"} & labels):
+        return f"FUNDED {what}"
+    if "Tuition" in labels:
+        return f"TUITION COVERED: {what}"
+    if "Stipend" in labels:
+        return f"PAID {what}"
+    tail = f.get("TitleTail", "")
+    if tail and len(tail) <= 34 and not re.search(
+            r"guide|article|checked|\bvs\b|explained", tail, re.I):
+        return tail.upper()
+    return what
+
+def _news_benefit_text(label, value):
+    v = value.strip().rstrip(".")
+    if label in ("Benefits", "Funding", "Certificate") or \
+            label.split()[0].lower() in v.lower():
+        return v[:1].upper() + v[1:]
+    return f"{label}: {v}"
+
+def _news_intake(f):
+    if deadline_display(f) == "SELF-PACED" or is_course_list(f):
+        return "Start any day" if is_single_course(f) else "Start anytime"
+    for label, value in f.get("Dates", []):
+        if re.search(r"\b(start|starts|intake|begin|arrival|programme dates|"
+                     r"program dates|enrol)", label, re.I):
+            v = _short_value(_news_clean(value), 34)
+            if v:
+                if re.search(r"arriv", label, re.I) and v.lower().startswith("by "):
+                    return "Arrive " + v[0].lower() + v[1:]
+                return v
+    if _is_award(f):
+        for label, value in f.get("Dates", []):
+            if re.search(r"winner|result|announce", label, re.I):
+                v = _short_value(_news_clean(value), 26)
+                if v:
+                    try:
+                        from datetime import datetime
+                        if datetime.strptime(re.search(r"\d{1,2} \w+ \d{4}", v).group(0),
+                                             "%d %B %Y").date() < today_dubai():
+                            continue  # last year's results, not this round
+                    except Exception:
+                        pass
+                    return "Results " + (v[0].lower() + v[1:] if v.startswith("By ") else v)
+    return ""
+
+def build_news_content(f):
+    country, keyword = country_of(f), keyword_for(f)
+    kind = type_of(f)
+    award = _is_award(f)
+    tcontent, _kw = build_table_content(f)
+    trows = tcontent["table"]["rows"]
+    rows, deadline = trows[:-1], trows[-1][1]
+    get = lambda *ls: next((v for l, v in rows if l in ls), "")
+    blob = " ".join([f["Title"], f.get("Intro", ""), f.get("What it covers", "")]
+                    + f.get("Benefits", [])).lower()
+    # Overview: 4-5 short label/value rows, only stated facts.
+    overview = []
+    def ov(label, value, n=40):
+        value = _short_value(_news_clean(value), n)
+        if value:
+            overview.append([label, value])
+    cdisp = _country_display(country) if country else ""
+    cdisp = re.sub(r"^the\s+", "", cdisp, flags=re.I)
+    if is_course_list(f):
+        ov("Host Country", f"{cdisp} (online)" if cdisp else "Online, worldwide")
+    elif cdisp:
+        ov("Host Country", cdisp)
+    host = re.sub(r"\s+", " ", f.get("Host", "") or "").strip()
+    org = re.split(r",\s+|\s+(?:with|managed by|run by|an initiative|in partnership)\b",
+                   host)[0].strip(" .") if host else ""
+    if is_course_list(f) and not is_single_course(f) or not org or len(org) > 46:
+        org = _org_short(f)
+    if not host and (not org or re.sub(r"^the\s+", "", org.lower()) in f["Title"].lower()):
+        m = next((m for p_ in f.get("IntroParas", []) if p_.strip()[-1:] in ".!?)"
+                  for m in [re.search(r"\bfrom (?:the )?([A-Z][\w’'-]*(?:\s+(?:of|and|for)\s+"
+                                      r"[A-Z][\w’'-]*|\s+[A-Z][\w’'-]*)*)", p_)] if m), None)
+        org = m.group(1) if m and len(m.group(1)) <= 46 else ""
+    if not cdisp and host and not is_course_list(f):
+        where = re.search(r"\bin ((?:the )?[A-Z][\w.]*(?:[ ,]+(?:and |the )?[A-Z][\w.]*)*)\s*$",
+                          host)
+        if where:
+            ov("Locations", re.sub(r"\bthe ", "", where.group(1)))
+    org_label = ("Providers" if is_course_list(f) and not is_single_course(f)
+                 else "Provider" if is_course_list(f)
+                 else "Organiser" if award or re.search(
+                     r"competition|challenge|conference|summit", kind)
+                 else "University" if re.search(r"universit|college|institute of tech",
+                                                org, re.I)
+                 else "Host")
+    ov(org_label, org, 46)
+    if award:
+        ov("Study Level", "Not a study program. An award")
+    else:
+        _lv = _short_value(_news_clean(get("Level") or f.get("Level", "")), 40)
+        if not _lv:
+            _low = f.get("Level", "").lower()
+            _lv = ", ".join(x for k, x in (("undergrad", "Undergraduate"),
+                                           ("bachelor", "Bachelor’s"),
+                                           ("master", "Master’s"),
+                                           ("phd", "PhD"), ("doctor", "PhD"))
+                            if k in _low)
+            _lv = ", ".join(dict.fromkeys(_lv.split(", "))) if _lv else ""
+        ov("Study Level", _lv)
+    _el = get("Open To") or (("Age " + get("Age")) if get("Age") else "") \
+        or f.get("Who can apply", "")
+    if award and get("Age") and get("Open To") and len(get("Open To")) <= 26:
+        _el = f"Age {get('Age')}, {get('Open To')}"
+    ov("Eligibility", _el)
+    ov("Intake", _news_intake(f))
+    # Benefits: verified table money/cover rows first, then the
+    # article's own benefit labels; "not covered" kept honest.
+    benefits = []
+    def ben(text):
+        text = text.strip()
+        key = re.sub(r"[^a-z]", "", text.lower())[:14]
+        if text and len(text) <= 46 and not validate_line(text, 46) and \
+                key not in [re.sub(r"[^a-z]", "", b.lower())[:14] for b in benefits] \
+                and not re.search(r"\bguides?\b|\barticles?\b", text, re.I):
+            benefits.append(text)
+    for label, value in rows:
+        if label in NEWS_BENEFIT_LABELS and not value.lower().startswith("check"):
+            ben(_news_benefit_text(label, value))
+    _raw_labels = {str(x).partition(":")[0].strip().lower(): str(x).partition(":")[0].strip()
+                   for x in f.get("Benefits", [])}
+    not_cov = ""
+    for label, rest in _benefit_items(f):
+        if label.startswith("not covered"):
+            first = re.split(r"(?<=[.!?])\s+", _news_clean(rest))[0].rstrip(".")
+            first = re.split(r"\s+(?:are|is) not (?:listed|included|covered)\b",
+                             first)[0]
+            first = re.split(r",\s+so\b|;", first)[0].strip()
+            if first and len(first) <= 32 and not not_cov and not re.search(
+                    r"\bguides?\b|\barticles?\b", first, re.I):
+                not_cov = first
+            continue
+        if len(benefits) >= 4:
+            continue
+        if label and len(label) <= 30 and not re.search(
+                r"tuition|stipend|housing|allowance|past|example|note|tip|"
+                r"important|warning|count|real\b", label) and not any(
+                label.split()[0] in b.lower() for b in benefits):
+            first = re.split(r"(?<=[.!?])\s+", _news_clean(rest))[0].rstrip(".")
+            clauses = [c.strip() for c in re.split(r",|;|\s+—\s+", first)]
+            while clauses and re.fullmatch(
+                    r"(?i)(so|also|and|but|first|next|then|finally|in addition|"
+                    r"to begin with|for example|for instance|however|in short)\b.*",
+                    clauses[0]) and len(clauses[0].split()) <= 3:
+                clauses.pop(0)
+            v = clauses[0] if clauses else ""
+            v = re.sub(r"(?i)^(so|also|and|but)\s+", "", v)
+            lab = _raw_labels.get(label, label)
+            lab = lab[:1].upper() + lab[1:]
+            room = 44 - len(lab) - 2
+            if v and len(v) <= room and len(v.split()) >= 2 and re.search(
+                    r"\d|[€$£¥]", v) and not validate_line(v, room):
+                ben(f"{lab}: {v}")
+            elif len(label.split()) >= 2 or label in ("symposium", "mentoring",
+                                                        "networking", "visa help"):
+                ben(lab)
+    # Course lists: per-course time/credential lines, as listed.
+    if is_course_list(f) and not is_single_course(f):
+        for c in f.get("CourseList", []):
+            if len(benefits) >= 5:
+                break
+            prov = re.split(r"\s+(?:SkillsBuild|Academy)\b|,", c.get("provider", ""))[0].strip()
+            t = re.sub(r"\s+per part$", "", c.get("time", "").strip())
+            cred = c.get("credential", "").lower()
+            if prov and t and len(t) <= 22:
+                extra = (", free badge" if "badge" in cred and cred.startswith("yes")
+                         else ", free certificate" if "certificate" in cred
+                         and cred.startswith("yes") else "")
+                line = f"{prov}: {t}{extra}"
+                ben(line if len(line) <= 46 else f"{prov}: {t}")
+    if not_cov and len(benefits) < 5:
+        nc = not_cov[:1].upper() + not_cov[1:]
+        ben(nc if re.search(r"not (covered|included)", nc, re.I)
+            else f"Not covered: {not_cov[:1].lower() + not_cov[1:]}")
+    benefits = benefits[:5]
+    # How to apply: one short instruction, no URL, then caption note.
+    how_src = re.sub(r"^\s*(?:direct|nomination|online|open call|rolling)\s*[:.,]\s*",
+                     "", f.get("How to apply", "") or "", flags=re.I)
+    how_src = re.sub(r"^\s*[A-Z][\w ]{2,20}:\s*", "", how_src)
+    if re.match(r"(?i)(through|via|on|online|at)\b", how_src):
+        how_src = "Apply " + how_src
+    how = _news_sentence(how_src, 92)
+    if not how or len(how.split()) < 4 or re.match(r"(?i)one\b", how):
+        steps = []
+        for st in f.get("How", [])[:3]:
+            head = re.split(r"(?<=[.!?])\s+|:\s+", _news_clean(st))[0].strip().rstrip(".:")
+            if head and len(head.split()) <= 8:
+                cand = " ".join(steps + [head + "."])
+                if len(cand) <= 92:
+                    steps.append(head + ".")
+        if steps:
+            how = " ".join(steps)
+    how = how[:1].upper() + how[1:] if how else ""
+    how = (how + " " if how else "Apply on the official site. ") + \
+        "The link is in our caption."
+    intro = ""
+    for para in f.get("IntroParas", []) + [f.get("Intro", "")]:
+        para = re.sub(r"^\s*last checked:?\s*\d{1,2}\s+\w+\s+\d{4}\s*", "",
+                      para, flags=re.I).strip()
+        if not para or para[-1] not in ".!?)":
+            continue  # cut excerpt, never a half sentence
+        if re.search(r"how to apply|required documents|eligibility,", para, re.I):
+            continue  # SEO summary line, not an intro
+        intro = _news_sentence(para, 150)
+        if intro:
+            break
+    path = re.sub(r"^https?://[^/]+", "", URL or "").rstrip("/") or "/"
+    content = {"name": "news-post", "style": "news", "keyword": keyword,
+               "path": path, "theme": theme_for(f),
+               "slides": [{"type": "news", "keyword": keyword, "path": path}],
+               "news": {"country": country, "title": f["Title"],
+                        "subtitle": _news_subtitle(f, rows, blob, kind),
+                        "intro": intro, "overview": overview,
+                        "deadline": deadline, "benefits": benefits,
+                        "how": how, "handle": "@opportunities.arena",
+                        "kind": "award" if award else kind}}
+    issues = validate_content(content)
+    if issues:
+        print("news text QA issues:", "; ".join(issues))
+    return content, keyword
+
+def _news_texts(n):
+    out = [("title", n.get("title", "")), ("subtitle", n.get("subtitle", "")),
+           ("intro", n.get("intro", "")), ("deadline", n.get("deadline", "")),
+           ("how", n.get("how", ""))]
+    out += [("overview", f"{a}: {b}") for a, b in n.get("overview", [])]
+    out += [("benefit", b) for b in n.get("benefits", [])]
+    return out
+
+def validate_news(content):
+    n = content.get("news") or {}
+    issues = []
+    if len(content.get("slides", [])) != 1:
+        issues.append("news: must be exactly 1 poster")
+    if not 4 <= len(n.get("overview", [])) <= 5:
+        issues.append(f"news: {len(n.get('overview', []))} overview rows (need 4-5)")
+    if not 3 <= len(n.get("benefits", [])) <= 5:
+        issues.append(f"news: {len(n.get('benefits', []))} benefits (need 3-5)")
+    for need in ("title", "subtitle", "intro", "deadline", "how"):
+        if not n.get(need):
+            issues.append(f"news: {need} missing")
+    if content.get("keyword", "").lower() in GENERIC_KW:
+        issues.append(f"generic keyword: {content.get('keyword')!r}")
+    if n.get("handle") != "@opportunities.arena":
+        issues.append("news: wrong handle")
+    if len(n.get("subtitle", "")) > 40:
+        issues.append(f"news: subtitle too long: {n.get('subtitle')!r}")
+    for where, txt in _news_texts(n):
+        if not txt:
+            continue
+        if re.search(r"\barticles?\b|\bguides?\b", txt, re.I):
+            issues.append(f"news {where}: guide/article word: {txt!r}")
+        if _DOMAIN.search(txt) or re.search(r"https?://|www\.", txt, re.I):
+            issues.append(f"news {where}: link on poster: {txt!r}")
+        if FILLER.search(txt):
+            issues.append(f"news {where}: filler: {txt!r}")
+        if where != "title" and validate_line(txt, 160 if where == "intro" else 130):
+            issues.append(f"news {where}: {validate_line(txt, 160)}: {txt!r}")
+        if "fully funded" in txt.lower() and "fully funded" not in \
+                (content.get("_blob") or "fully funded"):
+            pass
+    return issues
+
+def qa_checklist_news(content, f=None):
+    """QA gate for /news: FAIL blocks the preview (see main)."""
+    n = content["news"]
+    checks = []
+    def add(name, ok, detail=""):
+        checks.append((name, bool(ok), detail))
+    issues = validate_news(content)
+    if f:
+        for line in caption(f, content["keyword"]).splitlines():
+            if line.strip() and validate_line(line, 420):
+                issues.append(f"caption: {validate_line(line, 420)}: {line!r}")
+            if re.search(r"\barticles?\b|comment this|i.ll dm|full guide",
+                         line, re.I):
+                issues.append(f"caption: article/guide/unprofessional: {line!r}")
+    add("news: text clean (no link/guide/article/filler/cut lines)",
+        not issues, "; ".join(issues))
+    if f:
+        money = r"(?:[€$£¥]|\b(?:CNY|RMB|HUF|JPY|KRW|USD|EUR|GBP|AED|QAR|SAR|CHF|SEK|S\$))\s?\d[\d,]*"
+        norm = lambda x: re.sub(r"\s", "", x).rstrip(",")
+        source = " ".join([f.get("Title", ""), f.get("TitleTail", ""),
+                           f.get("Intro", ""), f.get("What it covers", "")]
+                          + f.get("Benefits", []))
+        stated = {norm(x) for x in re.findall(money, source)}
+        wrong = [norm(x) for _w, t in _news_texts(n) for x in re.findall(money, t)
+                 if norm(x) not in stated]
+        add("news: every amount matches the post", not wrong, ", ".join(wrong))
+        blob = " ".join([f["Title"], f.get("Intro", ""), f.get("What it covers", "")]
+                        + f.get("Benefits", [])).lower()
+        ff = [t for _w, t in _news_texts(n) if "fully funded" in t.lower()]
+        add("news: 'fully funded' only when the post says so",
+            not ff or "fully funded" in blob, str(ff))
+        add("news: visual QA (fonts, overflow, overlap, layout)",
+            f.get("_rendered") and not f.get("_visual_qa"),
+            str(f.get("_visual_qa")))
+    add("news: keyword specific + uppercase",
+        content["keyword"] == content["keyword"].upper()
+        and content["keyword"].lower() not in GENERIC_KW, content["keyword"])
+    return checks
+
+def news_text_dump(content):
+    n = content["news"]
+    lines = ["--- news poster ---", "TITLE: " + n["title"],
+             "SUBTITLE: " + n["subtitle"], "INTRO: " + n["intro"]]
+    lines += [f"OVERVIEW {a}: {b}" for a, b in n["overview"]]
+    lines += ["DEADLINE: " + n["deadline"]]
+    lines += ["BENEFIT: " + b for b in n["benefits"]]
+    lines += ["HOW: " + n["how"], "HANDLE: " + n["handle"],
+              f"KEYWORD (caption): {content['keyword']}"]
+    return "\n".join(lines)
+
+def render_news(f, outdir="out"):
+    f["_style"] = "news"
+    content, keyword = build_news_content(f)
+    os.makedirs(outdir, exist_ok=True)
+    with open(os.path.join(outdir, "content.json"), "w") as fh:
+        json.dump(content, fh, ensure_ascii=False, indent=1)
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    from render_news import render_news_poster
+    files = render_news_poster(f, content, outdir)
+    f["_rendered"] = True
+    checks = qa_checklist_news(content, f)
+    report = "\n".join(f"{'PASS' if ok else 'FAIL'} {n}" + (f" :: {d}" if d and not ok else "")
+                       for n, ok, d in checks)
+    print(report)
+    with open(os.path.join(outdir, "slide-text.txt"), "w") as fh:
+        fh.write(news_text_dump(content) + "\n\n" + report + "\n")
+    return files, content, keyword
+
+
 def slide_text_dump(content):
+    if content.get("style") == "news":
+        return news_text_dump(content)
     if content.get("style") == "table":
         t = content["table"]
         lines = ["--- table poster ---",
@@ -2212,6 +2653,8 @@ FILLER = re.compile(r"check the guide|see the full guide for the exact|"
                     r"check the full guide before you apply", re.I)
 
 def validate_content(content):
+    if content.get("style") == "news":
+        return validate_news(content)
     if content.get("style") == "table":
         issues = []
         t = content.get("table") or {}
@@ -2543,6 +2986,8 @@ def qa_checklist(content, f=None):
     the preview is sent. A FAIL stops the preview (see main)."""
     if content.get("style") == "table":
         return qa_checklist_table(content, f)
+    if content.get("style") == "news":
+        return qa_checklist_news(content, f)
     slides = content["slides"]
     dump = slide_text_dump(content)
     checks = []
@@ -3470,9 +3915,11 @@ def main():
     if f.get("Status", "").lower().startswith("closed"):
         print("Article status closed, stopping"); sys.exit(1)
     os.makedirs("out", exist_ok=True)
-    if STYLE in ("carousel", "carousel2", "table"):
+    if STYLE in ("carousel", "carousel2", "table", "news"):
         if STYLE == "table":
             files, _content, keyword = render_table(f)
+        elif STYLE == "news":
+            files, _content, keyword = render_news(f)
         else:
             files, _content, keyword = render_carousel(f, style=STYLE)
         failed = [(n, d) for n, ok, d in qa_checklist(_content, f) if not ok]
