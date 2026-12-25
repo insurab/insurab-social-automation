@@ -12,6 +12,7 @@ const STYLES = {
   "/table": "table",         // Style 3 table poster v2
   "/poster": "poster",       // Style 4 photo poster yellow highlight
   "/news": "news",           // Style 5 news-style single poster (Opportunities Arena)
+  "/photo": "photo",         // Style 6 photo hook poster (send photo + /photo + link)
 };
 const SLOT_UTC_HOURS = [5, 8, 11, 14, 17];
 
@@ -25,7 +26,7 @@ export function parseCommand(text) {
   // Style commands, optionally with @botname suffix. The negative lookahead
   // stops "/carousel" matching the head of "/carousel2" (regex alternation
   // order also puts carousel2 first), and stops "/posterx" matching.
-  const styleMatches = [...raw.matchAll(/\/(carousel2|carousel|table|poster|news)(?:@\w+)?(?![\w])/gi)];
+  const styleMatches = [...raw.matchAll(/\/(carousel2|carousel|table|poster|news|photo)(?:@\w+)?(?![\w])/gi)];
   const lastStyle = styleMatches.length
     ? "/" + styleMatches[styleMatches.length - 1][1].toLowerCase()
     : null;
@@ -132,7 +133,7 @@ export default {
     if (url.pathname === "/preview-ready" && req.method === "POST") {
       if (req.headers.get("x-callback-secret") !== env.CALLBACK_SECRET)
         return new Response("no", { status: 401 });
-      const { job_id, images_b64, caption, palette } = await req.json();
+      const { job_id, images_b64, caption, palette, note, hook } = await req.json();
       const image_urls = [];
       for (let i = 0; i < images_b64.length; i++) {
         const bin = atob(images_b64[i]);
@@ -154,8 +155,12 @@ export default {
         return new Response(`TELEGRAM PREVIEW FAILED: ${sent.error} (caption ${String(caption || "").length} chars, ${image_urls.length} slides)`, { status: 502 });
       }
       if (palette) await env.QUEUE.put("last_palette", String(palette).slice(0, 40));
+      if (hook) await env.QUEUE.put("last_hook", String(hook).slice(0, 40));
+      await env.QUEUE.delete(`photo:${job_id}`);
       await tg(env, "sendMessage", {
-        chat_id: env.TELEGRAM_CHAT_ID, text: "Queue this post?",
+        chat_id: env.TELEGRAM_CHAT_ID,
+        text: (note ? String(note).slice(0, 1500) + "\n\n" : "") + "Queue this post?",
+        link_preview_options: { is_disabled: true },
         reply_markup: { inline_keyboard: [[
           { text: "Yes, queue it", callback_data: `yes:${job_id}` },
           { text: "Skip", callback_data: `skip:${job_id}` },
@@ -169,6 +174,20 @@ export default {
       if (req.headers.get("x-callback-secret") !== env.CALLBACK_SECRET)
         return new Response("no", { status: 401 });
       return new Response((await env.QUEUE.get("last_palette")) || "");
+    }
+    // Box pattern + objection-killer of the last /photo hook (never repeat)
+    if (url.pathname === "/last-hook") {
+      if (req.headers.get("x-callback-secret") !== env.CALLBACK_SECRET)
+        return new Response("no", { status: 401 });
+      return new Response((await env.QUEUE.get("last_hook")) || "");
+    }
+    // The photo Khalid sent with /photo (private: callback secret only)
+    if (url.pathname.startsWith("/photo-src/")) {
+      if (req.headers.get("x-callback-secret") !== env.CALLBACK_SECRET)
+        return new Response("no", { status: 401 });
+      const data = await env.QUEUE.get(`photo:${url.pathname.slice(11)}`, "arrayBuffer");
+      if (!data) return new Response("not found", { status: 404 });
+      return new Response(data, { headers: { "content-type": "image/jpeg" } });
     }
     // GitHub Action failed or got stuck: tell Khalid why, queue nothing
     if (url.pathname === "/job-failed" && req.method === "POST") {
@@ -220,12 +239,31 @@ export default {
       const help = parsed.style && !parsed.url
         ? `I found ${parsed.styleCommand} but no Insurab article link. Send it like this:\n${parsed.styleCommand} https://insurab.com/your-article/`
         : parsed.url && !parsed.style
-          ? `I found your Insurab link but no style. Add one style, like this:\n/news ${parsed.url}\nStyles: /carousel, /carousel2, /table or /news.`
-          : "Send a style plus an Insurab article link, like this:\n/news https://insurab.com/your-article/\nStyles: /carousel, /carousel2, /table or /news. /queue shows waiting posts.";
+          ? `I found your Insurab link but no style. Add one style, like this:\n/news ${parsed.url}\nStyles: /carousel, /carousel2, /table, /news, or a photo with /photo and the link in its caption.`
+          : "Send a style plus an Insurab article link, like this:\n/news https://insurab.com/your-article/\nStyles: /carousel, /carousel2, /table, /news, or a photo with /photo and the link in its caption. /queue shows waiting posts.";
       await tg(env, "sendMessage", { chat_id: msg.chat.id, text: help });
       return new Response("ok");
     }
     const job = { id: crypto.randomUUID(), style: parsed.style, url: parsed.url, status: "creating", created: new Date().toISOString() };
+    if (job.style === "photo") {
+      // The photo must come in the same message: photo + caption "/photo URL".
+      const fileId = msg.photo && msg.photo.length ? msg.photo[msg.photo.length - 1].file_id
+        : (msg.document && /^image\//.test(msg.document.mime_type || "") ? msg.document.file_id : null);
+      if (!fileId) {
+        await tg(env, "sendMessage", { chat_id: msg.chat.id,
+          text: `Send the background photo with this as its caption:\n/photo ${parsed.url}` });
+        return new Response("ok");
+      }
+      const info = await tg(env, "getFile", { file_id: fileId });
+      const path = info && info.ok ? info.result.file_path : null;
+      const img = path ? await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${path}`) : null;
+      if (!img || !img.ok) {
+        await tg(env, "sendMessage", { chat_id: msg.chat.id,
+          text: "I could not download that photo from Telegram. Please send it again. Nothing was queued." });
+        return new Response("ok");
+      }
+      await env.QUEUE.put(`photo:${job.id}`, await img.arrayBuffer(), { expirationTtl: 60 * 60 * 24 });
+    }
     await env.QUEUE.put(`job:${job.id}`, JSON.stringify(job));
     await dispatchCreate(env, job);
     await tg(env, "sendMessage", { chat_id: msg.chat.id, text: `Creating ${job.style} post. Preview will come here for your Yes.` });
