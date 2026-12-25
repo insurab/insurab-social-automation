@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       url: { description: Insurab article URL, required: true }
-      style: { description: "carousel|carousel2|table|poster|news", required: true }
+      style: { description: "carousel|carousel2|table|poster|news|photo", required: true }
       job_id: { description: Queue job id, required: true }
 jobs:
   create:
