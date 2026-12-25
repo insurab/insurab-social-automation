@@ -783,6 +783,12 @@ def keyword_for(f):
             mon, yr = my.split()
             return f"{mon[:3].upper()}{yr}"
         return "DEADLINES"
+    gov = re.match(r"\s*[A-Z][a-z]+\s+Government\s+Scholarship", f["Title"])
+    if gov:  # Chinese Government Scholarship -> CSC (never CHINESE/CHINA)
+        intro = f.get("Intro", "") + " " + f.get("Host", "")
+        acr = re.search(r"\(([A-Z]{2,6})\)|\b([A-Z]{2,6})\s+scholarship\b", intro)
+        if acr:
+            return (acr.group(1) or acr.group(2)).upper()
     title = re.sub(r"\b(19|20)\d{2}\b", "", f["Title"])
     words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9]*", title)
              if w.lower() not in GENERIC_KW]
@@ -997,7 +1003,8 @@ def _money_fact(f):
 def type_of(f):
     blob = (f["Title"] + " " + f.get("Level", "")).lower()
     labels = ("internship", "fellowship", "scholarship", "conference",
-              "summer school", "exchange", "courses", "course")
+              "summer school", "summer research", "exchange", "courses",
+              "course")
     # Title, then the intro's own name for it, before the level list:
     # Stipendium Hungaricum's level mentions "(exchange) studies" but the
     # intro calls it "the Stipendium Hungaricum Scholarship".
@@ -1635,6 +1642,9 @@ def build_content(f):
                       "s": esc(deadline_display(f)), "tag": ["t4", "Deadline"]}]
     if is_list_article(f):
         date_rows = list_next  # next real deadlines after slide 2
+    for _r in date_rows:  # bare "Deadline" label -> "Application deadline"
+        if html.unescape(_r.get("b", "")).strip().lower() == "deadline":
+            _r["b"] = esc("Application deadline")
     slides.append({"type": "dates", "kind": "dates", "tag": "Deadlines",
                    "plain": ("what closes" if is_list_article(f)
                              else "when can you" if is_course_list(f)
@@ -2433,7 +2443,7 @@ def qa_checklist_table(content, f=None):
         str((f or {}).get("_graphic")))
     add("table: NO handle, Insurab ICON only top-right hero row, "
         "no full logo text/stat badge, red decoration only",
-        "@insurab.global" not in src and 'class="handle"' not in src
+        "@opportunities.arena" not in src and 'class="handle"' not in src
         and "insurab-icon.png" in src and "insurab-logo.png" not in src
         and "insurab-logo-white.png" not in src
         and 'class="logo-icon"' in src and "stat-badge" not in src
@@ -2859,7 +2869,7 @@ def qa_checklist(content, f=None):
         and "var(--tint0" in css_src and "var(--tint0" in c2_all_src
         and "apply_palette_to_section(sec, palette, idx)" in css_src
         and "apply_palette_to_section(sec, palette, idx)" in c2_all_src
-        and 'class="handle">@insurab.global' in css_src
+        and 'class="handle">@opportunities.arena' in css_src
         and ".logo{height:68px" in css_src.replace(" ", ""),
         _colour_detail)
     # v28 CTA fill: giant heading + serif accent, big keyword pill,
@@ -2973,7 +2983,7 @@ def qa_checklist(content, f=None):
         ".sticker{" in css_src and "scribble_svg" in css_src
         and "rows ruled" in css_src and 'class="dots"' in css_src)
     add("v14 handle LEFT no bg, transparent logo RIGHT no badge bigger",
-        'class="handle">@insurab.global' in css_src
+        'class="handle">@opportunities.arena' in css_src
         and 'class="logo-badge"' not in css_src
         and ".logo-badge" not in css_src
         and ".logo{height:68px" in css_src.replace(" ", "")
@@ -3202,7 +3212,14 @@ def _caption_org(f):
     # universities" -> credit the organisations, not the venue tail.
     host = re.split(r",\s+at\s+|\s+at selected\s+|,\s+for\s+|,\s+with\s+", host, flags=re.I)[0].strip()
     if host:
-        return _caption_text(host, 90).rstrip(".")
+        cut = _caption_text(host, 90).rstrip(".")
+        if cut:
+            return cut
+        if is_course_list(f) and not is_single_course(f):
+            return "the course providers listed"
+        first = re.split(r",\s+|\s+and\s+", host)[0].strip(" .")
+        if first:
+            return first
     blob = f.get("Title", "") + " " + f.get("Intro", "")
     for name in ("Google", "Microsoft", "IBM", "Amazon", "Meta",
                  "Harvard", "Stanford", "UNESCO", "United Nations"):
@@ -3288,12 +3305,20 @@ def caption(f, keyword):
     year_m = re.search(r"\b(20\d{2})\b", title) or (
         re.search(r"\b(20\d{2})\b", f.get("Deadline", "")))
     year = year_m.group(1) if year_m else ""
-    tags = ["#scholarships"]
-    if country:
-        tags.append("#" + re.sub(r"[^a-z0-9]", "", country.lower()))
-    tags += ["#studyabroad"]
     if is_course_list(f):
-        tags += ["#freecourses", "#onlinelearning"]
+        tags = ["#freecourses", "#onlinelearning"]
+        if country:
+            tags.append("#" + re.sub(r"[^a-z0-9]", "", country.lower()))
+        if re.search(r"certificat", f.get("Title", "") + " "
+                     + f.get("TitleTail", ""), re.I):
+            tags.append("#freecertificate")
+    else:
+        tags = ["#scholarships"]
+        if country:
+            tags.append("#" + re.sub(r"[^a-z0-9]", "", country.lower()))
+        tags += ["#studyabroad"]
+    if is_course_list(f):
+        pass
     elif is_list_article(f):
         tags += ["#scholarshipdeadlines", "#opportunities"]
     else:
@@ -3313,8 +3338,13 @@ def caption(f, keyword):
                             + " " + f.get("Intro", "")[:200], re.I)
             word = (_tw.group(1).lower() if _tw else
                     re.sub(r"[^a-z]", "", type_of(f).lower()) or "opportunities")
-            if word in ("bachelors", "masters", "phd", "programme"):
+            if word not in ("scholarship", "fellowship", "internship", "course",
+                            "conference", "summit", "competition",
+                            "scholarships", "fellowships", "internships",
+                            "courses", "conferences", "summits",
+                            "competitions", "exchange", "summer school"):
                 word = "opportunities"
+            word = word.replace(" ", "")
             if not word.endswith("s"):
                 word += "s"
         tags.append("#" + word + year)

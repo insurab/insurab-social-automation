@@ -707,7 +707,7 @@ def head(i, n, variant, category="", inner=False):
     logo = file_url(os.path.join(ASSETS, logo_file))
     cls = "logo logo-white" if dark else "logo"
     cat = f'<div class="category">{esc(category)}</div>' if category else ""
-    return (f'<div class="head"><span class="handle">@insurab.global</span>'
+    return (f'<div class="head"><span class="handle">@opportunities.arena</span>'
             f'<div class="head-right">'
             f'<img class="{cls}" src="{logo}" alt="Insurab">{cat}</div></div>')
 

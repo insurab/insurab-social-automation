@@ -11,7 +11,7 @@ draws 5 slides 1080x1350 with Playwright Chromium:
 - cover graphic by type: boarding pass (scholarship/fellowship/internship),
   certificate cards (courses), marked month calendar (deadline lists)
 - /carousel2: cream and deep slides alternate; /carousel: cream every slide
-- @insurab.global left, transparent Insurab logo right, no badge
+- @opportunities.arena left, transparent Opportunities Arena logo right, no badge
 - visual QA in the browser: overflow, clipping, text/graphic overlap,
   footer overlap, hook > 3 lines. Any failure raises with the exact
   slide and element, so the preview is never sent.
@@ -399,7 +399,7 @@ class V2:
         return f"""<!doctype html><html><head><meta charset="utf-8"><style>{self.fonts}
 :root{{--paper:{P['paper']};--ink:{P['ink']};--deep:{P['deep']};--acc:{P['acc']};--gold:{P['gold']};--tint:{P['tint']};--line:{line};--k:{k};--bg:{bg}}}
 {CSS}</style></head><body><div class="s {cls}">{self.deco(cls)}
-<div class="top"><div class="handle">@insurab.global</div><img class="logo" src="{self.logo['white' if cls == 'dark' else 'navy']}" alt="Insurab"></div>
+<div class="top"><div class="handle">@opportunities.arena</div><img class="logo" src="{self.logo['white' if cls == 'dark' else 'navy']}" alt="Insurab"></div>
 {inner}
 <div class="foot"><div>{i + 1:02d} / {n:02d}</div><div class="dots">{dots}</div>{right}</div>
 </div></body></html>"""

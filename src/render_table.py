@@ -214,7 +214,21 @@ def render_table_poster(f, content, outdir, country="", url=""):
         page = browser.new_page(viewport={"width": 1080, "height": 1350},
                                 device_scale_factor=1)
         page.goto(file_url(html_path))
-        page.wait_for_timeout(700)
+        # Wait for the real fonts before any measuring. A fixed short
+        # wait let the fit run on a fallback font on slow runners, so
+        # text overflowed once Poppins arrived (Dubai org-name,
+        # Stipendium Hungaricum tvalue). Fail loudly if a font is missing.
+        font_state = page.evaluate("""async () => {
+          const want = ['700 30px Poppins', '600 30px Poppins',
+                        '500 30px Poppins', '400 30px Inter'];
+          await Promise.all(want.map(w => document.fonts.load(w)));
+          await document.fonts.ready;
+          return want.map(w => w + ':' + document.fonts.check(w));
+        }""")
+        missing = [x for x in font_state if x.endswith(':false')]
+        if missing:
+            raise RuntimeError(f"table fonts not loaded: {missing}")
+        page.wait_for_timeout(300)
         # title-autofit: shrink by measured width until every title
         # line fits inside its box (floor 36px, still professional).
         fitted = page.evaluate("""() => {
@@ -229,10 +243,45 @@ def render_table_poster(f, content, outdir, country="", url=""):
           const org = document.querySelector('.org-name');
           if (org) {
             let os = parseFloat(getComputedStyle(org).fontSize);
-            while (org.scrollWidth > org.clientWidth + 2 && os > 20) {
+            while (org.scrollWidth > org.clientWidth + 2 && os > 24) {
               os -= 1; org.style.fontSize = os + 'px';
             }
+            if (org.scrollWidth > org.clientWidth + 2) {
+              // Long names (Dubai Centre for Artificial Intelligence)
+              // go to two balanced lines instead of overflowing.
+              org.style.whiteSpace = 'normal'; org.style.textWrap = 'balance';
+              org.style.lineHeight = '1.15';
+              os = 28; org.style.fontSize = os + 'px';
+              const lines = () => org.getBoundingClientRect().height /
+                (os * 1.15);
+              while ((org.scrollWidth > org.clientWidth + 2 ||
+                      lines() > 2.2) && os > 20) {
+                os -= 1; org.style.fontSize = os + 'px';
+              }
+            }
           }
+          // Long table values and labels shrink to fit their cell
+          // (floor 24px / 22px). Visual QA below still checks them all.
+          const fit = (sel, floor) => document.querySelectorAll(sel)
+            .forEach(el => {
+              let fs = parseFloat(getComputedStyle(el).fontSize);
+              while (el.scrollWidth > el.clientWidth + 2 && fs > floor) {
+                fs -= 1; el.style.fontSize = fs + 'px';
+              }
+            });
+          fit('.tvalue', 24); fit('.tlabel', 22); fit('.tag-text', 22);
+          // A value still too long at 24px wraps to two lines.
+          document.querySelectorAll('.tvalue').forEach(el => {
+            if (el.scrollWidth > el.clientWidth + 2) {
+              el.style.whiteSpace = 'normal'; el.style.lineHeight = '1.15';
+              el.style.paddingTop = '8px'; el.style.paddingBottom = '8px';
+              el.style.fontSize = '27px';
+              let fs = 27;
+              while (el.scrollHeight > el.clientHeight + 2 && fs > 22) {
+                fs -= 1; el.style.fontSize = fs + 'px';
+              }
+            }
+          });
           return size;
         }""")
         if fitted:
