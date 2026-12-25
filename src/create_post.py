@@ -2609,6 +2609,395 @@ def render_news(f, outdir="out"):
     return files, content, keyword
 
 
+# ------------------------------------------------------------------ /photo
+# Photo hook poster (Khalid 26 Dec 2026, 5 reference posters). His photo
+# comes from Telegram via the Worker; the 3-line news hook is written
+# from verified facts: famous name or country first, benefit in the
+# middle, true objection-killer last; one yellow box per line in a new
+# position pattern each time; never the word "Free".
+FAMOUS = ["University of Oxford", "Oxford", "Cambridge", "Harvard", "MIT", "Stanford",
+          "Yale", "Princeton", "Columbia", "NYU", "ETH Zurich", "University of Tokyo",
+          "Kyoto University", "Google", "Microsoft", "Amazon", "Meta", "IBM", "Apple",
+          "UNESCO", "UNICEF", "UNDP", "United Nations", "UN", "World Bank", "WHO", "NASA",
+          "CERN", "Erasmus Mundus", "Fulbright", "Chevening", "DAAD", "Commonwealth",
+          "Amgen", "Imperial College", "LSE", "KAUST", "MBZUAI", "NUS", "NTU", "Aalto",
+          "Gates Cambridge", "Rhodes", "OpenAI", "Anthropic", "Cisco", "Coursera"]
+PATTERNS = ["SME", "SEM", "MSE", "MES", "ESM", "EMS", "SES", "ESE", "SEE", "EES",
+            "SSE", "EEM", "MEE"]
+_FREE = re.compile(r"\bfree\b", re.I)
+
+CITIES = ["Dubai", "Abu Dhabi", "London", "Paris", "Tokyo", "Kyoto", "Seoul", "Singapore",
+          "Hong Kong", "New York", "Berlin", "Toronto", "Sydney", "Istanbul", "Doha", "Riyadh"]
+
+def _photo_lead(f, country):
+    first = re.split(r"\s+", f.get("Title", "").strip())
+    for c in CITIES:
+        if f.get("Title", "").startswith(c + " "):
+            return c, "city"
+    blob = f.get("Title", "") + " " + (f.get("Host") or "")
+    for name in FAMOUS:
+        if re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", blob):
+            return name, "famous"
+    c = re.sub(r"^the\s+", "", _country_display(country) if country else "", flags=re.I)
+    if c:
+        return c, "country"
+    host = re.split(r",\s+|\s+(?:with|managed by|run by)\b", f.get("Host") or "")[0].strip(" .")
+    if not host:
+        m = next((m for p_ in f.get("IntroParas", []) if p_.strip()[-1:] in ".!?)"
+                  for m in [re.search(r"\bfrom (?:the )?([A-Z][\w’'-]*(?:\s+(?:of|and|for)\s+"
+                                      r"[A-Z][\w’'-]*|\s+[A-Z][\w’'-]*)*)", p_)] if m), None)
+        host = m.group(1).split(" and ")[0] if m else ""
+    return (host, "org") if host and len(host) <= 22 else ("", "")
+
+def _money_phrase(value):
+    """'$743/week' -> '$743 a Week'; keeps 'Up to'; None if no amount."""
+    v = html.unescape(value)
+    m = re.search(r"((?:up to\s+)?(?:[€$£¥]|\b(?:CNY|RMB|HUF|JPY|KRW|USD|EUR|GBP|AED|QAR|"
+                  r"SAR|CHF|SEK|S\$)\s?)\d[\d,]*(?:\.\d+)?)\s*(?:/|\s(?:a|per)\s)?\s*"
+                  r"(week|month|year|day)?", v, re.I)
+    if not m:
+        return None
+    amt = re.sub(r"(?i)^up to", "Up to", m.group(1).strip())
+    per = m.group(2)
+    return f"{amt} a {per.capitalize()}" if per else amt
+
+def _photo_parts(f):
+    country = country_of(f)
+    lead, lead_kind = _photo_lead(f, country)
+    tcontent, _kw = build_table_content(f)
+    rows = tcontent["table"]["rows"][:-1]
+    get = lambda *ls: next((v for l, v in rows if l in ls), "")
+    blob = " ".join([f["Title"], f.get("What it covers", "")] + f.get("Benefits", [])).lower()
+    not_cov = " ".join(re.split(r"(?<=[.!?])\s", b.partition(":")[2].strip())[0]
+                       for b in f.get("Benefits", []) if b.lower().startswith("not cov")).lower()
+    kind = type_of(f)
+    stipend = _money_phrase(get("Stipend") or get("Allowance")) if (get("Stipend") or get("Allowance")) else None
+    prize = _award_top(f) if _is_award(f) else ""
+    tl = (f["Title"] + " " + f.get("TitleTail", "")).lower()
+    lv = _news_levels(f)
+    multi = bool(lv) and ("," in lv or "&" in lv)
+    SUBJ = ["Machine Learning", "Data Science", "Prompt Engineering", "Cybersecurity",
+            "Python", "AI", "Marketing", "Excel", "Coding", "Cloud", "English", "Business"]
+    subj = next((x for x in SUBJ if re.search(r"\b" + re.escape(x) + r"\b", f["Title"])), "")
+    cert_free = any(r[0] == "Certificate" and "free" in r[1].lower() for r in rows)
+    extras, purpose = [], ""
+    if is_course_list(f):
+        if is_single_course(f):
+            verb, benefit = "Offers", f"a No-Cost {subj + ' ' if subj else ''}Course"
+            if cert_free:
+                extras = ["With Certificate"]
+        else:
+            total, _cred = course_counts(f)
+            provs = [x.strip() for x in re.split(r",|\band\b", _org_short(f)) if x.strip()
+                     and "more" not in x.lower()][:2]
+            if len(provs) == 2:
+                lead, lead_kind = f"{provs[0]} & {provs[1]}", "famous"
+            verb = "Offer" if " & " in lead else "Offers"
+            benefit = f"{total or ''} No-Cost {subj + ' ' if subj else ''}Courses".strip()
+    else:
+        if "summer research" in kind or ("summer" in tl and re.search(r"research|fellow|scholar", tl)):
+            noun = "Summer Research"
+        elif "internship" in kind:
+            noun = "Paid Internships" if stipend else "Internships"
+        elif "fellowship" in kind:
+            noun = "a Fellowship"
+        elif lv and not multi:
+            noun = {"BACHELOR'S": "a Bachelor's", "MASTER'S": "a Master's", "PHD": "a PhD"}[lv]
+        elif _is_award(f):
+            noun = "Young Leaders" if re.search(r"youth|young", tl) else ""
+        else:
+            noun = ""
+        if stipend:
+            verb, benefit, purpose = "Pays", stipend, noun
+        elif prize:
+            verb, benefit, purpose = "Awards", (prize if prize.lower().startswith("up to")
+                                                else f"Up to {prize}"), noun
+        elif get("Tuition"):
+            verb, benefit, purpose = "Will Pay Your", "Tuition", noun
+        else:
+            verb, benefit = "Funds", noun or kind.title()
+        if get("Tuition") and benefit != "Tuition":
+            extras.append("Tuition")
+        if (get("Housing") or re.search(r"\bhousing\b|\bdorm", blob)) and "housing" not in not_cov:
+            extras.append("Housing")
+        if re.search(r"\b(?:return |round-trip )?(?:flights?|airfare|air tickets?)\b(?! (?:is|are) not)",
+                     blob) and not re.search(r"flight|airfare|travel", not_cov):
+            extras.append("Flights")
+    # who + killer
+    who_low = (f.get("Level", "") + " " + f.get("Who can apply", "")).lower()
+    rng = ("Bachelor's to PhD" if multi and "BACHELOR" in lv and "PHD" in lv else
+           lv.replace("MASTER'S", "Master's").replace("PHD", "PhD").replace("BACHELOR'S", "Bachelor's")
+           if multi else "")
+    who = ("Undergrads" if "undergrad" in who_low else rng if multi else
+           {"BACHELOR'S": "Bachelor's", "MASTER'S": "Master's", "PHD": "PhD"}.get(lv, "") if lv else
+           "Beginners" if "beginner" in who_low else "Ages " + get("Age").replace(" to ", "-")
+           if get("Age") else "")
+    killers = []
+    dl = _deadline_date(f)
+    days = days_left(f)
+    if dl and days is not None and 0 <= days <= 150 and not re.search(
+            r"varies|example|rolling|channel", _caption_deadline(f), re.I):
+        killers.append(f"Apply by {dl.day} {dl.strftime('%b' if len(dl.strftime('%B')) > 5 else '%B')}")
+    el = " ".join([get("Open To"), f.get("Who can apply", ""), f.get("Eligibility", "")
+                   if isinstance(f.get("Eligibility"), str) else ""]).lower()
+    if re.search(r"all nationalit|any (country|nationality)|worldwide|anyone|international students|"
+                 r"open to everyone|no country|non-[a-z]+ citizens|foreign", el):
+        killers.append("Open Worldwide" if "worldwide" in el or "anyone" in el else "Open to Foreigners")
+    if re.search(r"no application fee|without application fee|no fee", blob):
+        killers.append("No Application Fee")
+    if is_course_list(f):
+        killers.append("Start Anytime")
+    if not killers and re.search(r"varies|channel", _caption_deadline(f), re.I):
+        killers.append("Deadlines Vary")
+    return {"lead": lead, "lead_kind": lead_kind, "verb": verb, "benefit": benefit,
+            "purpose": purpose, "extras": extras, "who": who, "killers": killers,
+            "stipend": bool(stipend), "country": country}
+
+def build_photo_hook(f, last=""):
+    """3 lines x [(text, hl)] + pattern id. Rewords, never shrinks."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from render_photo_hook import fits
+    p = _photo_parts(f)
+    last_pat, _, last_killer = (last or "").partition(":")
+    killers = p["killers"]
+    if not killers:
+        return None, ""
+    killers = sorted(killers, key=lambda k: k.split()[0] == last_killer)  # rotate
+    head = []
+    if p["lead"]:
+        head.append((p["lead"], True))
+    head.append((p["verb"], False))
+    head.append((p["benefit"], True))
+    tail = []
+    if p["purpose"]:
+        tail += [("for", False), (p["purpose"], True)]
+    if p["extras"]:
+        ex = p["extras"]
+        if ex == ["With Certificate"]:
+            tail.append(("With Certificate", True))
+        else:
+            tail.append(("+ " + (" & ".join(ex) if len(ex) <= 2 else
+                                 ", ".join(ex[:-1]) + " & " + ex[-1]), True))
+    candidates = []
+    for killer in killers:
+        for who in ([p["who"]] if p["who"] else []) + [""]:
+            l3 = ([(who, True), ("|", False)] if who else []) + [(killer, True)]
+            for t in (tail, tail[:-1] if p["extras"] else tail, [x for x in tail if x[0] != "for" and
+                      x[0] != p["purpose"]]):
+                phrases = head + t
+                for cut in range(1, len(phrases)):
+                    l1, l2 = phrases[:cut], phrases[cut:]
+                    if not l2 or l2[0][0] in ("|",):
+                        continue
+                    if all(len(" ".join(x for x, _ in L)) <= 34 and fits(L) for L in (l1, l2, l3)):
+                        candidates.append((l1, l2, l3, killer))
+    if not candidates:
+        return None, ""
+    # prefer balanced lines and the richest hook (most phrases)
+    candidates.sort(key=lambda c: (-sum(len(L) for L in c[:3]),
+                                   abs(len(" ".join(x for x, _ in c[0])) -
+                                       len(" ".join(x for x, _ in c[1])))))
+    l1, l2, l3, killer = candidates[0]
+    lines = [l1, l2, l3]
+    def slots(L):
+        idx = [i for i, (_t, h) in enumerate(L) if h]
+        out = {}
+        if idx and idx[0] == 0:
+            out["S"] = 0
+        if idx and idx[-1] == len(L) - 1:
+            out["E"] = len(L) - 1
+        mids = [i for i in idx if 0 < i < len(L) - 1]
+        if mids:
+            out["M"] = mids[0]
+        return out
+    avail = [slots(L) for L in lines]
+    order = sorted(PATTERNS, key=lambda pt: (len(set(pt)) < 3, pt == last_pat,
+                                             (hash(f["Title"]) + PATTERNS.index(pt)) % 7))
+    chosen = next((pt for pt in order if all(c in a for c, a in zip(pt, avail))), None)
+    if not chosen:
+        return None, ""
+    final = []
+    for L, c, a in zip(lines, chosen, avail):
+        keep = a[c]
+        final.append([(t, i == keep) for i, (t, _h) in enumerate(L)])
+    return final, f"{chosen}:{killer.split()[0]}"
+
+def _no_free(text):
+    t = re.sub(r"(?i)\bfree of charge\b", "at no cost", text)
+    t = re.sub(r"(?i)\bfree(?:\s+online)?\s+(course|courses|certificate|certification|lessons?)\b",
+               lambda m: "no-cost " + m.group(1).lower(), t)
+    t = re.sub(r"(?i)\btuition[- ]free\b", "tuition-covered", t)
+    t = re.sub(r"(?i)\bfree\s+(tuition)\b", r"\1 covered", t)
+    t = re.sub(r"(?i)\bfree,\s*", "", t)
+    t = re.sub(r"(?i)\bfree\s+", "", t)
+    t = re.sub(r"(?i)\bfree\b", "no-cost", t)
+    return re.sub(r"\s{2,}", " ", t).strip()
+
+def caption_photo(f, keyword):
+    """Khalid's photo-poster caption format (26 Dec 2026), Opportunities
+    Arena disclaimer, no 'Free', 2-3 emojis (flag + link)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from render_visual import FLAGS
+    country = country_of(f)
+    code = (FLAGS.get((country or "").lower()) or ("",))[0]
+    flag = "".join(chr(0x1F1E6 + ord(c) - 65) for c in code.upper()) if len(code) == 2 else "🌍"
+    p = f.get("_photo_parts") or _photo_parts(f)
+    name = _no_free(_caption_text(f["Title"], 120))
+    tag = ("Paid Stipend" if p["stipend"] else "Prize Award" if _is_award(f) else
+           "With Certificate" if is_course_list(f) else
+           "Tuition Covered" if "Tuition" in p["benefit"] else "Funded")
+    org = re.split(r",\s+|\s+(?:with|managed by|run by)\b", f.get("Host") or "")[0].strip(" .") \
+        or _caption_org(f)
+    summary = _no_free(_news_sentence(" ".join(f.get("IntroParas", [])[1:2]) or f.get("Intro", ""), 170))
+    level = _no_free(_caption_text(f.get("Level", "") or "See official page", 160))
+    _fund = _caption_funding(f).split("Not covered:")[0].strip().rstrip(".")
+    _heads = [re.split(r"(?<=[.!?])\s", b.partition(":")[2].strip())[0].rstrip(".")
+              for b in f.get("Benefits", []) if b.lower().startswith("not cov")]
+    _heads = [h[0].lower() + h[1:] if h[:2] != h[:2].upper() else h for h in _heads if h][:4]
+    funding = _no_free(_fund)
+    funding = (funding[:1].upper() + funding[1:] + ". Not covered: " +
+               (", ".join(_heads) if _heads else "not stated") + ".")
+    elig = _no_free(_caption_text(f.get("Who can apply", "") or "", 180))
+    deadline = _caption_deadline(f)
+    link = "https://insurab.com" + (re.sub(r"^https?://[^/]+", "", URL or "").rstrip("/") or "")
+    cslug = re.sub(r"[^a-z0-9]", "", (re.sub(r"^the\s+", "", _country_display(country) if country else "",
+                                             flags=re.I)).lower())
+    _acr = re.search(r"\(([A-Z]{2,8})\)", org)
+    oslug = (_acr.group(1).lower() if _acr else
+             re.sub(r"[^a-z0-9]", "", " ".join(org.split()[:2]).lower()))[:20]
+    year = next(iter(re.findall(r"\b20\d\d\b", f["Title"])), "")
+    tags = ["#scholarships", f"#{cslug}" if cslug else "", "#studyabroad", "#fundedprograms",
+            f"#{oslug}" if oslug else "", "#internationalstudents", "#opportunities",
+            f"#{year}" if year else ""]
+    if is_course_list(f):
+        tags[0], tags[2] = "#onlinecourses", "#upskill"
+    tags = " ".join(dict.fromkeys(t for t in tags if t and not _FREE.search(t)))
+    org = _no_free(org)
+    lines = [f"{flag} {name} | {tag}", summary,
+             f"Level: {level}\nFunding: {funding}\nEligibility: {elig}\nDeadline: {deadline}",
+             f"🔗 Details & Application: Link in Bio or visit:\n{link}\n",
+             f"Credit: {org}, {re.sub(r'^the ', '', _country_display(country)) if country else 'Worldwide'}.\n"
+             f"Disclaimer: Opportunities Arena is not affiliated with {org}. Eligibility, "
+             f"benefits and deadlines are subject to official terms.",
+             tags]
+    return "\n\n".join(lines)
+
+def _photo_status(f):
+    days = days_left(f)
+    dl = _caption_deadline(f)
+    if days is not None and days < 0:
+        st = "Closed"
+    elif days is not None and days <= 14:
+        st = "Closing soon"
+    else:
+        st = "Open"
+    official = "not checked"
+    html_src = f.get("_html", "")
+    for m in re.finditer(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', html_src, re.I | re.S):
+        href, txt = m.group(1), re.sub(r"<[^>]+>", "", m.group(2))
+        if "insurab.com" in href or not re.search(r"official|apply|website|portal|programme|program", txt, re.I):
+            continue
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(href, headers={
+                "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/120"}), timeout=12)
+            official = f"official page opened ({urllib.parse.urlparse(href).netloc}, HTTP {r.status})"
+        except Exception as e:
+            official = f"official page could not be read ({urllib.parse.urlparse(href).netloc})"
+        break
+    return st, (f"Status: {st}, as of {today_dubai().strftime('%d %b %Y')} (Dubai). Deadline: {dl}. "
+                f"Source: insurab.com post; {official}.")
+
+def _last_hook():
+    try:
+        req = urllib.request.Request(os.environ["WORKER_URL"].rstrip("/") + "/last-hook",
+                                     headers={"x-callback-secret": os.environ["CALLBACK_SECRET"]})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            v = r.read().decode().strip()
+        return v if re.fullmatch(r"[SME]{3}:[A-Za-z]{2,12}", v) else ""
+    except Exception:
+        return ""
+
+def _photo_file(outdir):
+    if os.environ.get("PHOTO_PATH"):
+        return os.environ["PHOTO_PATH"]
+    req = urllib.request.Request(
+        os.environ["WORKER_URL"].rstrip("/") + f"/photo-src/{JOB}",
+        headers={"x-callback-secret": os.environ["CALLBACK_SECRET"],
+                 "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/120"})
+    data = urllib.request.urlopen(req, timeout=30).read()
+    path = os.path.join(outdir, "photo-src.jpg")
+    with open(path, "wb") as fh:
+        fh.write(data)
+    return path
+
+def qa_checklist_photo(content, f):
+    checks = []
+    add = lambda n, ok, d="": checks.append((n, bool(ok), d))
+    lines = content["lines"]
+    text = " ".join(t for L in lines for t, _h in L)
+    add("photo: hook written (3 lines)", lines and len(lines) == 3, str(lines))
+    cap_nolink = re.sub(r"https?://\S+", "", content["caption"])
+    add("photo: no word 'Free' on poster or caption",
+        not _FREE.search(text) and not _FREE.search(cap_nolink),
+        str([l for l in cap_nolink.splitlines() if _FREE.search(l)] + _FREE.findall(text)))
+    add("photo: max ~32 chars per line",
+        all(len(" ".join(t for t, _h in L)) <= 34 for L in lines),
+        str([len(" ".join(t for t, _h in L)) for L in lines]))
+    add("photo: 'Will Pay You' only with a real stipend",
+        "Will Pay You " not in text + " " or f.get("_photo_parts", {}).get("stipend"), text)
+    add("photo: 'Fully Funded' only when the post says so",
+        "fully funded" not in (text + content["caption"]).lower()
+        or "fully funded" in (f["Title"] + " " + f.get("Intro", "") + " ".join(f.get("Benefits", []))).lower())
+    money = r"(?:[€$£¥]|\b(?:CNY|RMB|HUF|JPY|KRW|USD|EUR|GBP|AED|QAR|SAR|CHF|SEK|S\$))\s?\d[\d,]*"
+    norm = lambda x: re.sub(r"\s", "", x).rstrip(",")
+    src = " ".join([f.get("Title", ""), f.get("TitleTail", ""), f.get("Intro", ""),
+                    f.get("What it covers", "")] + f.get("Benefits", []) + f.get("IntroParas", []))
+    stated = {norm(x) for x in re.findall(money, src)}
+    wrong = [norm(x) for x in re.findall(money, text) if norm(x) not in stated]
+    add("photo: every amount matches the post", not wrong, ", ".join(wrong))
+    add("photo: no link on poster", not re.search(r"https?://|www\.|\.com\b", text), text)
+    add("photo: visual QA (size, margins, centred, 1 box per line, gradient)",
+        f.get("_rendered") and not f.get("_visual_qa"), str(f.get("_visual_qa")))
+    add("photo: box positions differ from the last post",
+        content.get("pattern", "")[:3] != (content.get("last") or "")[:3], content.get("pattern"))
+    return checks
+
+def render_photo(f, outdir="out"):
+    f["_style"] = "photo"
+    os.makedirs(outdir, exist_ok=True)
+    st, note = _photo_status(f)
+    print(note)
+    if st == "Closed":
+        raise SystemExit("Closed: " + note)
+    f["_photo_parts"] = _photo_parts(f)
+    last = _last_hook()
+    lines, pattern = build_photo_hook(f, last)
+    if not lines:
+        raise SystemExit("photo QA FAILED: no 3-line hook fits 32 chars/line with these facts")
+    photo = _photo_file(outdir)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from render_photo_hook import render_photo_poster
+    slug = re.sub(r"[^a-z0-9]+", "-", f["Title"].lower()).strip("-")[:60] or "poster"
+    out_png = os.path.join(outdir, slug + ".png")
+    f["_visual_qa"] = render_photo_poster(photo, lines, out_png)
+    f["_rendered"] = True
+    keyword = keyword_for(f)
+    content = {"style": "photo", "lines": lines, "pattern": pattern, "last": last,
+               "keyword": keyword, "note": note, "caption": caption_photo(f, keyword)}
+    f["_photo_content"] = content
+    f["_graphic"] = "photo"
+    with open(os.path.join(outdir, "content.json"), "w") as fh:
+        json.dump(content, fh, ensure_ascii=False, indent=1)
+    checks = qa_checklist_photo(content, f)
+    report = "\n".join(f"{'PASS' if ok else 'FAIL'} {n}" + (f" :: {d}" if d and not ok else "")
+                       for n, ok, d in checks)
+    print(report)
+    with open(os.path.join(outdir, "slide-text.txt"), "w") as fh:
+        fh.write(note + "\n" + "\n".join(" ".join(f"[{t}]" if h else t for t, h in L)
+                                         for L in lines) + "\n\n" + report + "\n")
+    return [out_png], content, keyword
+
+
 def slide_text_dump(content):
     if content.get("style") == "news":
         return news_text_dump(content)
@@ -2989,6 +3378,8 @@ def qa_checklist(content, f=None):
         return qa_checklist_table(content, f)
     if content.get("style") == "news":
         return qa_checklist_news(content, f)
+    if content.get("style") == "photo":
+        return qa_checklist_photo(content, f)
     slides = content["slides"]
     dump = slide_text_dump(content)
     checks = []
@@ -3767,6 +4158,8 @@ def caption(f, keyword, _plain=False):
     Facts only from the guide; nothing invented."""
     if not _plain and f.get("_style") == "news" and f.get("_news_content"):
         return caption_news(f, keyword)
+    if not _plain and f.get("_style") == "photo" and f.get("_photo_content"):
+        return f["_photo_content"]["caption"]
     title = _caption_text(f.get("Title", ""), 140) or "Insurab opportunity"
     tail = _caption_text(f.get("TitleTail", ""), 80)
     if tail and tail.lower() not in title.lower():
@@ -3970,12 +4363,16 @@ def last_palette():
         return None
 
 def main():
-    f = facts(fetch(URL))
+    _html = fetch(URL)
+    f = facts(_html)
+    f["_html"] = _html
     if f.get("Status", "").lower().startswith("closed"):
         print("Article status closed, stopping"); sys.exit(1)
     os.makedirs("out", exist_ok=True)
-    if STYLE in ("carousel", "carousel2", "table", "news"):
-        if STYLE == "table":
+    if STYLE in ("carousel", "carousel2", "table", "news", "photo"):
+        if STYLE == "photo":
+            files, _content, keyword = render_photo(f)
+        elif STYLE == "table":
             files, _content, keyword = render_table(f)
         elif STYLE == "news":
             files, _content, keyword = render_news(f)
@@ -3997,6 +4394,8 @@ def main():
     images = [base64.b64encode(open(y, "rb").read()).decode() for y in jpgs]
     req = urllib.request.Request(os.environ["WORKER_URL"].rstrip("/") + "/preview-ready",
         data=json.dumps({"job_id": JOB, "images_b64": images, "caption": caption(f, keyword),
+                         "note": (f.get("_photo_content") or {}).get("note", ""),
+                         "hook": (f.get("_photo_content") or {}).get("pattern", ""),
                          "palette": ("{}|{}".format(f["_graphic"].get("palette", ""), f["_graphic"].get("cover", ""))
                                      if isinstance(f.get("_graphic"), dict) else "")}).encode(),
         headers={"content-type": "application/json", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
