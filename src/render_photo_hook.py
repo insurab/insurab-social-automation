@@ -19,9 +19,10 @@ YELLOW = (249, 201, 5)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, "assets")
 FONT = os.path.join(ASSETS, "fonts", "Poppins-Bold.ttf")
-SIZE = 44
-BOX_H, PAD, TOP, PITCH = 56, 9, 960, 72
-SIDE = 90  # minimum empty space each side
+SIZE = 52  # Khalid 26 Dec: 44 looked too small
+BOX_H, PAD, TOP, PITCH = 66, 11, 920, 84
+SIDE = 80  # minimum empty space each side
+MAX_W = W - 2 * SIDE
 
 
 def font(size):
@@ -39,9 +40,13 @@ def line_width(draw, segments, fnt=None):
     return sum(seg_width(draw, t, fnt, h) for t, h in segments) + space * (len(segments) - 1)
 
 
-def fits(segments):
+def line_px(segments):
     d = ImageDraw.Draw(Image.new("RGB", (10, 10)))
-    return line_width(d, segments) <= W - 2 * SIDE
+    return line_width(d, segments)
+
+
+def fits(segments):
+    return line_px(segments) <= MAX_W
 
 
 def load_photo(path):
@@ -59,7 +64,7 @@ def load_photo(path):
     return im
 
 
-def gradient(im, start=780, length=240, peak=0.88):
+def gradient(im, start=740, length=240, peak=0.88):
     shade = Image.new("L", (1, H), 0)
     for y in range(H):
         t = 0 if y < start else min(1.0, (y - start) / length)
@@ -113,9 +118,9 @@ def draw_hook(im, lines):
 
 def draw_button(im, last_bottom):
     d = ImageDraw.Draw(im)
-    fnt = font(33)
+    fnt = font(38)
     tw = d.textlength("Apply Now", font=fnt)
-    bw, bh = round(tw + 2 * 24), 50
+    bw, bh = round(tw + 2 * 28), 58
     top = last_bottom + 36
     x0 = (W - bw) // 2
     d.rectangle((x0, top, x0 + bw, top + bh), fill=YELLOW)
@@ -137,7 +142,7 @@ def render_photo_poster(photo_path, lines, out_path):
         bad.append(f"size {im.size}")
     for i, (x0, x1) in enumerate(extents):
         if x0 < SIDE - 1 or x1 > W - SIDE + 1:
-            bad.append(f"line {i + 1} outside 90px margin ({round(x0)}-{round(x1)})")
+            bad.append(f"line {i + 1} outside {SIDE}px margin ({round(x0)}-{round(x1)})")
         if abs((x0 + x1) / 2 - W / 2) > 2:
             bad.append(f"line {i + 1} not centred")
     per_line = [sum(1 for t, h in segs if h) for segs in lines]

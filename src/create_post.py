@@ -2774,52 +2774,98 @@ def _photo_parts(f):
             "purpose": purpose, "extras": extras, "who": who, "killers": killers,
             "stipend": bool(stipend), "country": country}
 
+def _photo_extra(f, p):
+    """Facts for hooks: institution name, place, level noun, benefit list."""
+    t = re.sub(r"\b(19|20)\d\d\b", "", f["Title"]).strip()
+    inst = re.match(r"(.+?)\s+(?:Scholarships?|Fellowships?|Internships?|Programs?|Programme|Awards?|"
+                    r"Courses?|Summer)\b", t)
+    inst = inst.group(1).strip() if inst else ""
+    if inst and (len(inst) > 22 or inst.lower() == p["lead"].lower()):
+        inst = ""
+    place = re.sub(r"^the\s+", "", _country_display(p["country"]), flags=re.I) if p["country"] else ""
+    lv = _news_levels(f)
+    level = {"BACHELOR'S": "a Bachelor's", "MASTER'S": "a Master's", "PHD": "a PhD"}.get(lv, "")
+    if not level and lv:
+        level = (lv.replace("BACHELOR'S", "Bachelor's").replace("MASTER'S", "Master's")
+                 .replace("PHD", "PhD").replace(" & ", " or "))
+    goods = []
+    if p["stipend"]:
+        goods.append("Stipend")
+    if "Tuition" in p["benefit"] or "Tuition" in p["extras"]:
+        goods.insert(0, "Tuition")
+    goods += [x for x in p["extras"] if x in ("Housing", "Flights")]
+    return inst, place, level, list(dict.fromkeys(goods))
+
 def build_photo_hook(f, last=""):
-    """3 lines x [(text, hl)] + pattern id. Rewords, never shrinks."""
+    """3 full lines x [(text, hl)] + memory id 'PAT:Killer:Tn'.
+    Several hook formulas; never the same formula, box pattern or
+    objection-killer as the last /photo post. Rewords, never shrinks."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from render_photo_hook import fits
+    from render_photo_hook import fits, line_px, MAX_W
     p = _photo_parts(f)
-    last_pat, _, last_killer = (last or "").partition(":")
+    inst, place, level, goods = _photo_extra(f, p)
+    lp = last.split(":")
+    last_pat, last_killer, last_tpl = (lp + ["", "", ""])[:3]
     killers = p["killers"]
     if not killers:
         return None, ""
-    killers = sorted(killers, key=lambda k: k.split()[0] == last_killer)  # rotate
-    head = []
-    if p["lead"]:
-        head.append((p["lead"], True))
-    head.append((p["verb"], False))
-    head.append((p["benefit"], True))
-    tail = []
-    if p["purpose"]:
-        tail += [("for", False), (p["purpose"], True)]
-    if p["extras"]:
-        ex = p["extras"]
-        if ex == ["With Certificate"]:
-            tail.append(("With Certificate", True))
-        else:
-            tail.append(("+ " + (" & ".join(ex) if len(ex) <= 2 else
-                                 ", ".join(ex[:-1]) + " & " + ex[-1]), True))
-    candidates = []
-    for killer in killers:
-        for who in ([p["who"]] if p["who"] else []) + [""]:
-            l3 = ([(who, True), ("|", False)] if who else []) + [(killer, True)]
-            for t in (tail, tail[:-1] if p["extras"] else tail, [x for x in tail if x[0] != "for" and
-                      x[0] != p["purpose"]]):
-                phrases = head + t
-                for cut in range(1, len(phrases)):
-                    l1, l2 = phrases[:cut], phrases[cut:]
-                    if not l2 or l2[0][0] in ("|",):
-                        continue
-                    if all(len(" ".join(x for x, _ in L)) <= 34 and fits(L) for L in (l1, l2, l3)):
-                        candidates.append((l1, l2, l3, killer))
-    if not candidates:
-        return None, ""
-    # prefer balanced lines and the richest hook (most phrases)
-    candidates.sort(key=lambda c: (-sum(len(L) for L in c[:3]),
-                                   abs(len(" ".join(x for x, _ in c[0])) -
-                                       len(" ".join(x for x, _ in c[1])))))
-    l1, l2, l3, killer = candidates[0]
-    lines = [l1, l2, l3]
+    H = lambda t: (t, True)
+    N = lambda t: (t, False)
+    lead = p["lead"]
+    who = p["who"]
+    k_list = sorted(killers, key=lambda k: k.split()[0] == last_killer)
+    l3s = []
+    for i, k1 in enumerate(k_list):
+        for k2 in k_list[i + 1:]:
+            l3s.append(([H(k1), N("|"), H(k2)], k1))
+        if who:
+            l3s.append(([H(who), N("|"), H(k1)], k1))
+        l3s.append(([H(k1)], k1))
+    goods_txt = (" + ".join(goods)) if goods else ""
+    tpl = {}
+    amt = p["benefit"] if p["verb"] == "Pays" else ""
+    prize = p["benefit"] if p["verb"] == "Awards" else ""
+    noun = p["purpose"] or level
+    if amt and lead:
+        tpl["T1"] = [[H(lead), N("Pays"), H(amt)],
+                     [N("for"), H(noun or "Your Studies")] + ([H("+ " + " & ".join(p["extras"]))] if p["extras"] else [])]
+        tpl["T2"] = [[N("Get Paid"), H(amt)],
+                     [N("to Study"), H(noun) if noun else N("")] + ([N("in"), H(place)] if place else [N("at"), H(lead)])]
+    if goods and len(goods) >= 2 and (place or lead):
+        tpl["T3"] = [[H(goods_txt)] if len(goods) > 1 else [N("Your"), H(goods_txt)],
+                     [N("in" if place else "at"), H(place or lead)] +
+                     ([N("for"), H(who or level)] if (who or level) else [])]
+    if "Tuition" in goods and level and (place or lead):
+        tpl["T4"] = [[N("Study"), H(level)] + ([N("in"), H(place)] if place else [N("at"), H(lead)]),
+                     [N("With"), H("Your Tuition Covered")] if not p["stipend"] else [N("With"), H("Tuition + a Stipend")]]
+        tpl["T5"] = [[H(inst or lead), N("Will Pay")],
+                     [N("Your"), H(level.replace("a ", "") + " Tuition")]]
+        tpl["T6"] = [[N("Want"), H(level)] + ([N("in"), H(place + "?")] if place else [N("?")]),
+                     [H(inst or lead), N("Covers"), H("Your Tuition")]]
+    if prize:
+        tpl["T7"] = [[N("Win"), H(prize)], [N("for"), H(p["purpose"] or "Your Project")]]
+        tpl["T8"] = [[H(lead), N("Awards")], [H(prize), N("to"), H(p["purpose"] or "Winners")]]
+    if is_course_list(f):
+        b = p["benefit"]
+        tpl["T9"] = [[H(lead), N(p["verb"])], [H(b.replace("a No-Cost", "a No-Cost"))]]
+        subj = re.sub(r"^(?:a |\d+ )?No-Cost\s*|\s*Courses?$", "", b).strip()
+        tpl["T10"] = [[N("Learn"), H(subj or "New Skills"), N("at No Cost")], [N("with"), H(lead)]]
+        if "With Certificate" in p["extras"]:
+            tpl["T11"] = [[N("Get a"), H("Certificate"), N("at No Cost")], [N("from"), H(lead)]]
+    if lead and not is_course_list(f):
+        ex = [x for x in p["extras"] if x != "With Certificate"]
+        tpl["T12"] = [[H(lead), N(p["verb"]), H(p["benefit"])],
+                      ([N("for"), H(who)] if who else []) +
+                      ([H("+ " + " & ".join(ex))] if ex else [])]
+    if amt and lead:
+        rest = [x for x in goods if x != "Stipend"]
+        tpl["T13"] = [[H(lead), N("Pays You")],
+                      [H(amt)] + ([N("+"), H(" & ".join(rest[:2]))] if rest else [])]
+        if len(rest) > 1:
+            tpl["T14"] = [[H(lead), N("Pays You")], [H(amt), N("+"), H(rest[0])]]
+    # clean empty phrases
+    for k in tpl:
+        tpl[k] = [[x for x in L if x[0].strip()] for L in tpl[k]]
     def slots(L):
         idx = [i for i, (_t, h) in enumerate(L) if h]
         out = {}
@@ -2831,17 +2877,42 @@ def build_photo_hook(f, last=""):
         if mids:
             out["M"] = mids[0]
         return out
-    avail = [slots(L) for L in lines]
-    order = sorted(PATTERNS, key=lambda pt: (len(set(pt)) < 3, pt == last_pat,
-                                             (hash(f["Title"]) + PATTERNS.index(pt)) % 7))
-    chosen = next((pt for pt in order if all(c in a for c, a in zip(pt, avail))), None)
-    if not chosen:
+    seed = sum(map(ord, f["Title"]))
+    cands = []
+    for name, (l1, l2) in tpl.items():
+        phrases = l1 + l2
+        head_txt = " ".join(t for t, _h in phrases).lower()
+        for cut in range(1, len(phrases)):
+            a1, a2 = phrases[:cut], phrases[cut:]
+            if not a1 or not a2 or not any(h for _t, h in a1) or not any(h for _t, h in a2):
+                continue
+            for l3, k in l3s:
+                if who and l3[0][0] == who and (who.lower() in head_txt or
+                                                 who.split()[0].lower() in head_txt):
+                    continue  # never repeat the level on line 3
+                lines = [a1, a2, l3]
+                if not all(fits(L) for L in lines):
+                    continue
+                px = [line_px(L) for L in lines]
+                if min(px[:2]) < 0.45 * MAX_W or px[2] < 0.36 * MAX_W:
+                    continue  # no short lines ("Tuition" alone)
+                avail = [slots(L) for L in lines]
+                pats = [pt for pt in PATTERNS if all(c in av for c, av in zip(pt, avail))]
+                if not pats:
+                    continue
+                pats.sort(key=lambda pt: (pt == last_pat, len(set(pt)) < 3,
+                                          (seed + PATTERNS.index(pt)) % 7))
+                pat = pats[0]
+                score = (pat == last_pat, name == last_tpl, k.split()[0] == last_killer,
+                         len(set(pat)) < 3, -round(min(px) / MAX_W, 2),
+                         round((max(px) - min(px)) / MAX_W, 2))
+                cands.append((score, name, lines, k, pat, avail))
+    if not cands:
         return None, ""
-    final = []
-    for L, c, a in zip(lines, chosen, avail):
-        keep = a[c]
-        final.append([(t, i == keep) for i, (t, _h) in enumerate(L)])
-    return final, f"{chosen}:{killer.split()[0]}"
+    cands.sort(key=lambda c: c[0])
+    _s, name, lines, killer, chosen, avail = cands[0]
+    final = [[(t, i == a[c]) for i, (t, _h) in enumerate(L)] for L, c, a in zip(lines, chosen, avail)]
+    return final, f"{chosen}:{killer.split()[0]}:{name}"
 
 def _no_free(text):
     t = re.sub(r"(?i)\bfree of charge\b", "at no cost", text)
@@ -2929,13 +3000,15 @@ def _photo_status(f):
                 f"Source: insurab.com post; {official}.")
 
 def _last_hook():
+    if os.environ.get("LAST_HOOK") is not None:  # offline tests
+        return os.environ["LAST_HOOK"]
     try:
         req = urllib.request.Request(os.environ["WORKER_URL"].rstrip("/") + "/last-hook",
                                      headers={"x-callback-secret": os.environ["CALLBACK_SECRET"],
                                               "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/120"})
         with urllib.request.urlopen(req, timeout=10) as r:
             v = r.read().decode().strip()
-        return v if re.fullmatch(r"[SME]{3}:[A-Za-z]{2,12}", v) else ""
+        return v if re.fullmatch(r"[SME]{3}:[A-Za-z]{2,12}(:T\d{1,2})?", v) else ""
     except Exception:
         return ""
 
@@ -4389,7 +4462,9 @@ def main():
     _html = fetch(URL)
     f = facts(_html)
     f["_html"] = _html
-    if f.get("Status", "").lower().startswith("closed"):
+    _st = f.get("Status", "").lower()
+    if _st.startswith("closed") or (re.search(r"\b(?:applications?|application period|round|call)\s+(?:is |are |has |have )?(?:now )?closed\b", _st)
+                                    and not re.search(r"\bnot closed\b|\breopen", _st)):
         print("Article status closed, stopping"); sys.exit(1)
     os.makedirs("out", exist_ok=True)
     if STYLE in ("carousel", "carousel2", "table", "news", "photo"):
