@@ -11,6 +11,7 @@ const STYLES = {
   "/carousel2": "carousel2", // Style 2 type-led carousel designer v1
   "/table": "table",         // Style 3 table poster v2
   "/poster": "poster",       // Style 4 photo poster yellow highlight
+  "/news": "news",           // Style 5 news-style single poster (Opportunities Arena)
 };
 const SLOT_UTC_HOURS = [5, 8, 11, 14, 17];
 
@@ -24,7 +25,7 @@ export function parseCommand(text) {
   // Style commands, optionally with @botname suffix. The negative lookahead
   // stops "/carousel" matching the head of "/carousel2" (regex alternation
   // order also puts carousel2 first), and stops "/posterx" matching.
-  const styleMatches = [...raw.matchAll(/\/(carousel2|carousel|table|poster)(?:@\w+)?(?![\w])/gi)];
+  const styleMatches = [...raw.matchAll(/\/(carousel2|carousel|table|poster|news)(?:@\w+)?(?![\w])/gi)];
   const lastStyle = styleMatches.length
     ? "/" + styleMatches[styleMatches.length - 1][1].toLowerCase()
     : null;
@@ -219,8 +220,8 @@ export default {
       const help = parsed.style && !parsed.url
         ? `I found ${parsed.styleCommand} but no Insurab article link. Send it like this:\n${parsed.styleCommand} https://insurab.com/your-article/`
         : parsed.url && !parsed.style
-          ? `I found your Insurab link but no style. Add one style, like this:\n/carousel2 ${parsed.url}\nStyles: /carousel or /carousel2.`
-          : "Send a style plus an Insurab article link, like this:\n/carousel2 https://insurab.com/your-article/\nStyles: /carousel or /carousel2. /queue shows waiting posts.";
+          ? `I found your Insurab link but no style. Add one style, like this:\n/news ${parsed.url}\nStyles: /carousel, /carousel2, /table or /news.`
+          : "Send a style plus an Insurab article link, like this:\n/news https://insurab.com/your-article/\nStyles: /carousel, /carousel2, /table or /news. /queue shows waiting posts.";
       await tg(env, "sendMessage", { chat_id: msg.chat.id, text: help });
       return new Response("ok");
     }
