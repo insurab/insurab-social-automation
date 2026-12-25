@@ -2597,6 +2597,7 @@ def render_news(f, outdir="out"):
         json.dump(content, fh, ensure_ascii=False, indent=1)
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
     from render_news import render_news_poster
+    f["_news_content"] = content
     files = render_news_poster(f, content, outdir)
     f["_rendered"] = True
     checks = qa_checklist_news(content, f)
@@ -3699,15 +3700,73 @@ def _caption_structure_ok(cap, keyword):
         if not line.strip():
             return False
     return ("Not covered:" in lines[3]
-            and "Disclaimer: Insurab is not affiliated with" in lines[8]
+            and "Disclaimer: Opportunities Arena is not affiliated with" in lines[8]
             and "subject to official terms." in lines[8])
 
-def caption(f, keyword):
+def _news_titlecase(text):
+    small = {"for", "and", "of", "in", "to", "a", "an", "the", "or", "with"}
+    keep = {"PHD": "PhD", "AI": "AI", "UN": "UN", "MBA": "MBA", "USA": "USA",
+            "UK": "UK", "UAE": "UAE", "EU": "EU", "STEM": "STEM"}
+    out = []
+    for i, w in enumerate(text.split()):
+        core = re.sub(r"[^A-Za-z]", "", w).upper()
+        if core in keep:
+            out.append(w.upper().replace(core, keep[core]))
+        elif core in ("HUF", "CNY", "USD", "EUR", "GBP", "AED", "SAR", "QAR",
+                      "CHF", "SEK", "JPY", "KRW", "SGD", "CAD", "AUD", "ECTS"):
+            out.append(w)  # currency code next to an amount: HUF, CNY
+        elif i and w.lower() in small:
+            out.append(w.lower())
+        else:
+            out.append(w[:1].upper() + w[1:].lower())
+    return " ".join(out).replace("’S", "’s").replace("'S", "'s")
+
+def caption_news(f, keyword):
+    """/news caption (Khalid 26 Dec 2026): different from the carousel
+    caption, short and SEO-led. Search keyword phrase first (title +
+    country), one plain intro, top 3 benefits, deadline, same
+    insurab.com link, comment CTA, one-line disclaimer, 5 hashtags.
+    Same verified poster facts; nothing new is stated."""
+    n = f["_news_content"]["news"]
+    std_tags = caption(f, keyword, _plain=True).split("\n\n")[-1].split()
+    ov = {a: b for a, b in n["overview"]}
+    head = _caption_text(n["title"], 90)
+    sub = _news_titlecase(n["subtitle"])
+    if sub and sub.lower() not in head.lower() and len(head) + len(sub) <= 120:
+        head = f"{head}: {sub}"
+    link = "https://insurab.com" + (f["_news_content"].get("path") or "/")
+    ben = [b for b in n["benefits"] if not b.lower().startswith("not covered")][:3]
+    org = next((v for k, v in n["overview"] if k in
+                ("Host", "University", "Provider", "Providers", "Organiser", "Funder")), "")
+    who = ov.get("Eligibility", "")
+    facts = "\n".join([f"✅ {b}" for b in ben] +
+                      ([f"👥 {who}"] if who else []) +
+                      [f"📅 Deadline: {n['deadline']}"])
+    # SEO hashtags: 5, most specific first (keyword, year, country, niche)
+    year = next((t for t in std_tags if re.search(r"20\d\d$", t)), "")
+    country = next((t for t in std_tags if t.lower() in
+                    ("#" + re.sub(r"[^a-z0-9]", "", (n.get("country") or "").lower()),)), "")
+    tags = [f"#{keyword.lower()}", year, country] + [
+        t for t in std_tags if t not in (year, country, f"#{keyword.lower()}")]
+    if _is_award(f):
+        tags = [t for t in tags if t not in ("#scholarships", "#studyabroad")] + ["#awards"]
+    tags = list(dict.fromkeys(t for t in tags if t and len(t) > 1))[:5]
+    disclaimer = (f"Source: {org}. Opportunities Arena is not affiliated. "
+                  if org else "Opportunities Arena is not affiliated with the organiser. ") + \
+        "Official terms apply."
+    parts = [f"📰 {head}", n["intro"], facts,
+             f"🔗 Apply: Link in Bio or visit: {link}\nComment {keyword.upper()}. {CTA_TEXT} 📩",
+             disclaimer, " ".join(tags)]
+    return "\n\n".join(p for p in parts if p.strip())
+
+def caption(f, keyword, _plain=False):
     """Khalid caption style (2026-12-21), same for every style:
     title / intro / Level / Funding + Not covered / Eligibility /
     Deadline / Details link / Comment keyword / Credit + Disclaimer /
     hashtags. Exact line breaks as his Google course example.
     Facts only from the guide; nothing invented."""
+    if not _plain and f.get("_style") == "news" and f.get("_news_content"):
+        return caption_news(f, keyword)
     title = _caption_text(f.get("Title", ""), 140) or "Insurab opportunity"
     tail = _caption_text(f.get("TitleTail", ""), 80)
     if tail and tail.lower() not in title.lower():
@@ -3804,7 +3863,7 @@ def caption(f, keyword):
         f"📅 Deadline: {_caption_deadline(f)}",
         f"🔗 Details & Application: Link in Bio or visit: {link}",
         f"Comment {keyword.upper()}. {CTA_TEXT} 📩",
-        f"Credit: {credit_org}. Disclaimer: Insurab is not affiliated "
+        f"Credit: {credit_org}. Disclaimer: Opportunities Arena is not affiliated "
         f"with {disclaimer_org}. Eligibility, benefits and deadlines "
         f"are subject to official terms.",
         " ".join(tags),
