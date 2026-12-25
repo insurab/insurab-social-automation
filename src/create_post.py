@@ -804,7 +804,17 @@ def keyword_for(f):
                   .rsplit("/", 1)[-1])
     slug = next((p for p in slug.split("-") if p not in GENERIC_KW
                  and len(p) >= 4), "")
-    return slug.upper() or "INSURAB"
+    if slug:
+        return slug.upper()
+    # Only generic words (Qatar University Scholarship): build a specific
+    # compound like QATARUNI instead of the old "INSURAB" fallback, which
+    # QA rightly blocked.
+    tw = [w for w in re.findall(r"[A-Za-z]+", title)
+          if w.lower() not in ("the", "of", "for", "and", "in", "scholarship",
+                               "scholarships", "program", "programme")]
+    if len(tw) >= 2:
+        return (tw[0] + tw[1][:3]).upper()[:12]
+    return (tw[0].upper() + "OPP") if tw else "OPPORTUNITY"
 
 def country_of(f):
     if is_list_article(f):
@@ -1281,6 +1291,15 @@ def hook_candidates(f, country, level_word):
                     f"{'an' if kind[0] in 'aeiou' else 'a'} {kind} in [[{place}]].",
                     payoff + "." if payoff else "check benefits, eligibility and dates.",
                     kind, "in " + place))
+    # Awards (Commonwealth Youth Awards) had only 2 hooks, so the variety
+    # QA blocked them. Prize hooks use the post's own top prize.
+    top = _award_top(f) if _is_award(f) else ""
+    if top:
+        tsub = f"deadline {dl_short}." if dl_short else "check who qualifies."
+        out.append(("prize-win", f"win up to [[{top}]] for your project.", tsub, top, "top prize"))
+        out.append(("prize-award", f"this award pays up to [[{top}]].", tsub, top, "top prize"))
+        if re.search(r"youth|young", f["Title"], re.I):
+            out.append(("prize-youth", f"young leaders can win [[{top}]].", tsub, top, "top prize"))
     return out
 
 def pick_hook(f, country, level_word, url=""):
@@ -2094,6 +2113,8 @@ def build_table_content(f):
         # no "for candidates" tail, keep stated time/timezone.
         _first = re.split(r"\.\s+", f.get("Deadline", ""))[0]
         _first = re.sub(r"\s+for candidates$", "", _first.strip(), flags=re.I)
+        # "28 Feb 2027 for Fall 2027 graduate applications" -> date only
+        _first = re.sub(r"(\d{1,2}\s+\w+\s+20\d{2})\s+for\s+[^,(]*", r"\1", _first)
         deadline = fmt_date(re.split(r"\s*\(", _first)[0])
         example = re.match(r"varies[^.]*\.\s*Example:\s*([^,]{2,20}),\s*(\d{1,2} \w+ 20\d{2})",
                            f.get("Deadline", ""), re.I)
@@ -2910,7 +2931,8 @@ def _photo_status(f):
 def _last_hook():
     try:
         req = urllib.request.Request(os.environ["WORKER_URL"].rstrip("/") + "/last-hook",
-                                     headers={"x-callback-secret": os.environ["CALLBACK_SECRET"]})
+                                     headers={"x-callback-secret": os.environ["CALLBACK_SECRET"],
+                                              "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/120"})
         with urllib.request.urlopen(req, timeout=10) as r:
             v = r.read().decode().strip()
         return v if re.fullmatch(r"[SME]{3}:[A-Za-z]{2,12}", v) else ""
@@ -3847,7 +3869,7 @@ def qa_checklist(content, f=None):
             "stop-paying", "tuition-waived", "fully-funded", "no-ielts",
             "no-fee", "conditional-waiver", "money-zero", "money-place",
             "open", "place-type", "course-place", "course-place-cert",
-            "course-cert", "course-free")
+            "course-cert", "course-free", "prize-win", "prize-award", "prize-youth")
         and (is_course_list(f) or is_list_article(f)
              or len(_hook_obj.get("candidates", [])) >= 4)
         if f else True,
@@ -4355,7 +4377,8 @@ def last_palette():
     try:
         req = urllib.request.Request(
             os.environ["WORKER_URL"].rstrip("/") + "/last-style",
-            headers={"x-callback-secret": os.environ["CALLBACK_SECRET"]})
+            headers={"x-callback-secret": os.environ["CALLBACK_SECRET"],
+                     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/120"})
         with urllib.request.urlopen(req, timeout=10) as r:
             name = r.read().decode().strip()
         return name if re.fullmatch(r"[a-z]{3,12}(\|[a-z]{0,12})?", name) else None

@@ -851,7 +851,8 @@ class V2:
         kw = un(s.get("keyword", "")).upper()
         path = "insurab.com" + un(s.get("path", "")).rstrip("/")
         text = un(s.get("cta_text", "")) or "We will send you the link."
-        pill_fs = 110 if len(kw) <= 5 else 92 if len(kw) <= 8 else 74
+        # long keywords (COMMONWEALTH, 12) hit the chat graphic at 74px
+        pill_fs = 110 if len(kw) <= 5 else 92 if len(kw) <= 8 else 74 if len(kw) <= 10 else 52
         path_fs = 29 if len(path) <= 46 else 24 if len(path) <= 56 else 20
         inner = f"""
 <div data-gfx style="position:absolute;right:28px;top:430px;width:270px;height:270px">

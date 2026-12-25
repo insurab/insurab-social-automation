@@ -28,6 +28,9 @@ body = json.dumps({
 req = urllib.request.Request(
     os.environ["WORKER_URL"].rstrip("/") + "/job-failed", data=body,
     headers={"content-type": "application/json",
+             # Cloudflare blocks the default Python-urllib agent (403),
+             # so the failure message never reached Telegram.
+             "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
              "x-callback-secret": os.environ["CALLBACK_SECRET"]})
 with urllib.request.urlopen(req, timeout=30) as r:
     print("Worker:", r.status, r.read().decode()[:200])
