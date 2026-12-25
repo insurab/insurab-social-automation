@@ -2777,13 +2777,17 @@ def _photo_parts(f):
 def _photo_extra(f, p):
     """Facts for hooks: institution name, place, level noun, benefit list."""
     t = re.sub(r"\b(19|20)\d\d\b", "", f["Title"]).strip()
-    inst = re.match(r"(.+?)\s+(?:Scholarships?|Fellowships?|Internships?|Programs?|Programme|Awards?|"
-                    r"Courses?|Summer)\b", t)
-    inst = inst.group(1).strip() if inst else ""
-    if inst and (len(inst) > 22 or inst.lower() == p["lead"].lower()):
+    inst = re.match(r"(.+?)\s+(?:Scholarships?|Courses?|Summer)\b", t)
+    inst2 = re.match(r"(.+?\s+(?:Awards?|Programs?|Programme|Fellowships?|Internships?))\b", t)
+    inst = (inst2.group(1).strip() if inst2 and len(inst2.group(1)) <= 26 else
+            inst.group(1).strip() if inst else "")
+    if inst and (len(inst) > 26 or inst.lower() == p["lead"].lower()):
         inst = ""
     place = re.sub(r"^the\s+", "", _country_display(p["country"]), flags=re.I) if p["country"] else ""
     lv = _news_levels(f)
+    if re.search(r"research|internship|fellowship|course|award|volunteer|conference", type_of(f) + " " +
+                 (p.get("purpose") or "").lower()) or is_course_list(f):
+        lv = ""  # not a degree programme: no "Bachelor's" hooks
     level = {"BACHELOR'S": "a Bachelor's", "MASTER'S": "a Master's", "PHD": "a PhD"}.get(lv, "")
     if not level and lv:
         level = (lv.replace("BACHELOR'S", "Bachelor's").replace("MASTER'S", "Master's")
@@ -2797,75 +2801,152 @@ def _photo_extra(f, p):
     return inst, place, level, list(dict.fromkeys(goods))
 
 def build_photo_hook(f, last=""):
-    """3 full lines x [(text, hl)] + memory id 'PAT:Killer:Tn'.
-    Several hook formulas; never the same formula, box pattern or
-    objection-killer as the last /photo post. Rewords, never shrinks."""
+    """Hook bank (Khalid 26 Dec: 'use 100+ hooks, every post new').
+    ~40 openings x ~20 middles x ~15 endings, every phrase gated by a
+    verified fact; random pick per job (JOB id seed) among the full,
+    balanced combos; never the same opening, ending or box pattern as
+    the last /photo post. Returns (lines, memory 'PAT:Eid:Oid')."""
+    import random
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from render_photo_hook import fits, line_px, MAX_W
     p = _photo_parts(f)
     inst, place, level, goods = _photo_extra(f, p)
-    lp = last.split(":")
-    last_pat, last_killer, last_tpl = (lp + ["", "", ""])[:3]
-    killers = p["killers"]
-    if not killers:
-        return None, ""
+    lp = (last.split(":") + ["", "", "", ""])[:4]
+    last_pat, last_end, last_open, last_mid = lp
     H = lambda t: (t, True)
     N = lambda t: (t, False)
-    lead = p["lead"]
-    who = p["who"]
-    k_list = sorted(killers, key=lambda k: k.split()[0] == last_killer)
-    l3s = []
-    for i, k1 in enumerate(k_list):
-        for k2 in k_list[i + 1:]:
-            l3s.append(([H(k1), N("|"), H(k2)], k1))
-        if who:
-            l3s.append(([H(who), N("|"), H(k1)], k1))
-        l3s.append(([H(k1)], k1))
-    goods_txt = (" + ".join(goods)) if goods else ""
-    tpl = {}
+    lead, who = p["lead"], p["who"]
     amt = p["benefit"] if p["verb"] == "Pays" else ""
     prize = p["benefit"] if p["verb"] == "Awards" else ""
-    noun = p["purpose"] or level
-    if amt and lead:
-        tpl["T1"] = [[H(lead), N("Pays"), H(amt)],
-                     [N("for"), H(noun or "Your Studies")] + ([H("+ " + " & ".join(p["extras"]))] if p["extras"] else [])]
-        tpl["T2"] = [[N("Get Paid"), H(amt)],
-                     [N("to Study"), H(noun) if noun else N("")] + ([N("in"), H(place)] if place else [N("at"), H(lead)])]
-    if goods and len(goods) >= 2 and (place or lead):
-        tpl["T3"] = [[H(goods_txt)] if len(goods) > 1 else [N("Your"), H(goods_txt)],
-                     [N("in" if place else "at"), H(place or lead)] +
-                     ([N("for"), H(who or level)] if (who or level) else [])]
-    if "Tuition" in goods and level and (place or lead):
-        tpl["T4"] = [[N("Study"), H(level)] + ([N("in"), H(place)] if place else [N("at"), H(lead)]),
-                     [N("With"), H("Your Tuition Covered")] if not p["stipend"] else [N("With"), H("Tuition + a Stipend")]]
-        tpl["T5"] = [[H(inst or lead), N("Will Pay")],
-                     [N("Your"), H(level.replace("a ", "") + " Tuition")]]
-        tpl["T6"] = [[N("Want"), H(level)] + ([N("in"), H(place + "?")] if place else [N("?")]),
-                     [H(inst or lead), N("Covers"), H("Your Tuition")]]
-    if prize:
-        tpl["T7"] = [[N("Win"), H(prize)], [N("for"), H(p["purpose"] or "Your Project")]]
-        tpl["T8"] = [[H(lead), N("Awards")], [H(prize), N("to"), H(p["purpose"] or "Winners")]]
-    if is_course_list(f):
-        b = p["benefit"]
-        tpl["T9"] = [[H(lead), N(p["verb"])], [H(b.replace("a No-Cost", "a No-Cost"))]]
-        subj = re.sub(r"^(?:a |\d+ )?No-Cost\s*|\s*Courses?$", "", b).strip()
-        tpl["T10"] = [[N("Learn"), H(subj or "New Skills"), N("at No Cost")], [N("with"), H(lead)]]
-        if "With Certificate" in p["extras"]:
-            tpl["T11"] = [[N("Get a"), H("Certificate"), N("at No Cost")], [N("from"), H(lead)]]
-    if lead and not is_course_list(f):
-        ex = [x for x in p["extras"] if x != "With Certificate"]
-        tpl["T12"] = [[H(lead), N(p["verb"]), H(p["benefit"])],
-                      ([N("for"), H(who)] if who else []) +
-                      ([H("+ " + " & ".join(ex))] if ex else [])]
-    if amt and lead:
-        rest = [x for x in goods if x != "Stipend"]
-        tpl["T13"] = [[H(lead), N("Pays You")],
-                      [H(amt)] + ([N("+"), H(" & ".join(rest[:2]))] if rest else [])]
-        if len(rest) > 1:
-            tpl["T14"] = [[H(lead), N("Pays You")], [H(amt), N("+"), H(rest[0])]]
-    # clean empty phrases
-    for k in tpl:
-        tpl[k] = [[x for x in L if x[0].strip()] for L in tpl[k]]
+    course = is_course_list(f)
+    single = course and is_single_course(f)
+    tuition = "Tuition" in goods
+    stipend = p["stipend"]
+    housing = "Housing" in goods
+    flights = "Flights" in goods
+    days = days_left(f)
+    dl = _deadline_date(f)
+    varies = bool(re.search(r"varies|example|rolling|channel", _caption_deadline(f), re.I))
+    dshort = f"{dl.day} {dl.strftime('%b')}" if dl and not varies else ""
+    is_open = f.get("Status", "").lower().startswith("open") or (days is not None and days >= 0)
+    noun = p["purpose"] or level or ""
+    lvl = level.replace("a ", "", 1) if level.startswith("a ") else level
+    tl = (f["Title"] + " " + f.get("TitleTail", "")).lower()
+    intern = "internship" in type_of(f)
+    summer = "summer" in tl
+    research = "research" in tl
+    blob = " ".join([f["Title"], f.get("What it covers", "")] + f.get("Benefits", [])).lower()
+    no_ielts = bool(re.search(r"no ielts|without ielts|ielts not required|no english test", blob))
+    subj = re.sub(r"^(?:a |\d+ )?No-Cost\s*|\s*Courses?$", "", p["benefit"]).strip() if course else ""
+    name = inst or lead
+    O, M, E = [], [], []  # (id, phrases)
+    def _id(ph):
+        # numbers ignored: "9 Weeks Left" and "5 Weeks Left" count as the same hook
+        return hashlib.md5(re.sub(r"[\d,.]+", "#", " ".join(t for t, _h in ph).lower())
+                           .encode()).hexdigest()[:6]
+    def o(i, cond, *ph):
+        if cond: O.append((_id(ph), list(ph)))
+    def m(i, cond, *ph):
+        if cond: M.append((_id(ph), list(ph)))
+    def e(i, cond, *ph):
+        if cond and _id(ph) not in [x[0] for x in E]: E.append((_id(ph), list(ph)))
+    # ---- openings (line 1)
+    o("O1", amt and lead, H(lead), N("Pays"), H(amt))
+    o("O2", amt, N("Get Paid"), H(amt))
+    o("O3", amt, N("Earn"), H(amt))
+    o("O4", stipend and lead, H(lead), N("Will Pay You"))
+    o("O5", stipend and place, N("Get Paid to Study in"), H(place))
+    o("O6", tuition and place, H("Pay No Tuition"), N("in"), H(place))
+    o("O7", tuition and place, H("Zero Tuition"), N("in"), H(place))
+    o("O8", tuition and lead, H(lead), N("Covers Your Tuition"))
+    o("O9", tuition and lead, H(lead), N("Will Pay Your Tuition"))
+    o("O10", place and not course, N("Want to Study in"), H(place + "?"))
+    o("O11", place and not course, N("Dream of"), H(place + "?"))
+    o("O12", place and not course, H(place), N("Is Calling You"))
+    o("O13", place and not course, N("Your Ticket to"), H(place))
+    o("O14", level and place, N("Your"), H(lvl), N("in"), H(place))
+    o("O15", level and place, N("Study"), H(level), N("in"), H(place))
+    o("O16", who and not course, N("Big News for"), H(who))
+    o("O17", days is not None and 0 < days <= 30, N("Only"), H(f"{days} Days"), N("Left"))
+    o("O18", days is not None and 0 < days <= 45, H(f"{days} Days"), N("to Apply"))
+    o("O19", days is not None and 0 < days <= 14 and name, N("Last Chance:"), H(name))
+    o("O20", days is not None and 0 < days <= 21 and name, N("Closing Soon:"), H(name))
+    o("O21", name and is_open and not course, H(name), N("Is Now Open"))
+    o("O22", place and is_open and not course, N("Applications Open in"), H(place))
+    o("O23", name and not course, N("Don't Miss"), H(name))
+    o("O24", prize, N("Win"), H(prize))
+    o("O25", prize and lead, H(lead), N("Awards"), H(prize))
+    o("O26", intern and place, H("Paid Internship"), N("in"), H(place)) if stipend else None
+    o("O27", intern and lead, H(lead), N("Wants Interns"))
+    o("O28", summer and place, N("Spend Your Summer in"), H(place))
+    o("O29", research and place, H("Research"), N("in"), H(place), N("This Summer")) if summer else None
+    o("O30", course and subj, N("Learn"), H(subj), N("at No Cost"))
+    o("O31", course and lead, H(lead), N(p["verb"]), H(p["benefit"]))
+    o("O32", single and lead, N("Get Certified by"), H(lead))
+    o("O33", course, N("Upskill in"), H(subj or "Minutes"), N("at No Cost")) if subj else None
+    o("O34", course and lead, N("Study Online With"), H(lead))
+    o("O41", course and subj, N("Master"), H(subj), N("From Home"))
+    o("O42", course and subj, H(subj), N("Skills at No Cost"))
+    o("O43", course and lead and not single, H(lead), N("Teach You"), H(subj or "Online"))
+    o("O44", single and lead, H(lead), N("Teaches You"), H(subj or "Online"))
+    o("O45", course, N("No Fees."), H("Just Learn."))
+    o("O35", tuition and stipend and place, N("Study in"), H(place), N("and Get Paid"))
+    o("O36", housing and place, N("Live and Study in"), H(place))
+    o("O37", lead and not course, H(lead), N(p["verb"]), H(p["benefit"])) if p["verb"] not in ("Pays", "Awards") else None
+    o("O38", level and not course, N("Calling All"), H(lvl.replace("a ", "") + " Applicants")) if level and "," not in level else None
+    o("O39", place and stipend, H(place), N("Pays International Students"))
+    o("O40", no_ielts and place, N("No IELTS?"), N("Study in"), H(place))
+    # ---- middles (line 2)
+    m("M1", amt, N("+"), H(amt.replace("Up to ", "")) if False else H(amt)) if False else None
+    m("M2", goods and len(goods) >= 2, H(" + ".join(goods)))
+    m("M3", tuition and not stipend, N("With"), H("Your Tuition Covered"))
+    m("M4", tuition and stipend, N("With"), H("Tuition + a Stipend"))
+    m("M5", amt, N("With a"), H(amt), N("Stipend")) if amt and "a " in amt else None
+    m("M6", amt, H(amt), N("+"), H(" & ".join([g for g in goods if g != "Stipend"][:2]))) if [g for g in goods if g != "Stipend"] else None
+    m("M7", housing, N("Housing"), H("Included"))
+    m("M8", flights and housing, H("Flights + Housing"), N("Paid"))
+    m("M9", level and place, N("for"), H(level), N("in"), H(place))
+    m("M10", level and inst and not re.search(r"government|ministry", inst, re.I),
+      N("for"), H(level), N("at"), H(inst))
+    m("M11", who, N("for"), H(who))
+    m("M12", noun and not course, N("for"), H(noun))
+    m("M13", tuition and level, N("Your"), H(lvl + " Tuition"), N("Covered"))
+    m("M14", prize and p["purpose"], N("for"), H(p["purpose"]))
+    m("M15", course and "With Certificate" in p["extras"], H("With Certificate"), N("at No Cost"))
+    m("M16", course and subj and lead, H(subj), N("Course by"), H(lead))
+    m("M17", course, N("Self-Paced"), H("Online"), N("Learning"))
+    m("M22", course and "With Certificate" in p["extras"], N("Finish and Get a"), H("Certificate"))
+    m("M23", course and not single and p["benefit"], H(p["benefit"]))
+    m("M24", course, N("Learn at"), H("Your Own Pace"))
+    m("M25", course and subj, N("Beginner-Friendly"), H(subj), N("Lessons"))
+    m("M18", summer and research, H("Summer Research"), N("+"), H("Housing")) if housing else None
+    m("M19", inst and place and place.lower()[:5] not in inst.lower() and not re.search(
+        r"government|ministry", inst, re.I), N("at"), H(inst), N("in"), H(place))
+    m("M20", tuition and stipend and housing, H("Tuition, Stipend & Housing"), N("Covered"))
+    m("M21", place and not course, N("in"), H(place), N("for"), H(who or noun or "You"))
+    # ---- endings (line 3)
+    e("E1", dshort, H(f"Apply by {dshort}"))
+    e("E2", dshort, N("Closes"), H(dshort))
+    e("E3", dshort, N("Deadline:"), H(dshort))
+    e("E4", days is not None and 0 < days <= 60, N("Only"), H(f"{days} Days Left"))
+    e("E5", days is not None and 14 < days <= 90, H(f"{(days or 0) // 7} Weeks"), N("Left to Apply"))
+    for i, k in enumerate(p["killers"]):
+        if not k.startswith("Apply by"):
+            e(f"K{i}", True, H(k))
+    e("E6", who and dshort, H(who), N("|"), H(f"Apply by {dshort}"))
+    _lk = (p["killers"] or [""])[-1]
+    e("E7", who and _lk and not _lk.startswith("Apply"), H(who), N("|"), H(_lk))
+    e("E8", "Open to Foreigners" in p["killers"] and dshort, H("Open to Foreigners"), N("|"), H(dshort))
+    e("E9", "Open Worldwide" in p["killers"] and dshort, H("Open Worldwide"), N("|"), H(dshort))
+    e("E10", course, H("Start Anytime"))
+    e("E11", course, H("Start Today"), N("|"), H("Online"))
+    e("E15", course, H("Open to Everyone"))
+    e("E16", course and "With Certificate" in p["extras"], H("Certificate Included"))
+    e("E12", no_ielts, H("No IELTS Needed"))
+    e("E13", is_open and not course and not dshort, H("Applications Open"))
+    e("E14", "No Application Fee" in p["killers"] and dshort, H("No Fee"), N("|"), H(f"Apply by {dshort}"))
+    O = [x for x in O if x]
+    rnd = random.Random(f"{os.environ.get('JOB_ID', '')}|{f['Title']}|{last}")
     def slots(L):
         idx = [i for i, (_t, h) in enumerate(L) if h]
         out = {}
@@ -2877,42 +2958,41 @@ def build_photo_hook(f, last=""):
         if mids:
             out["M"] = mids[0]
         return out
-    seed = sum(map(ord, f["Title"]))
+    def words(L):
+        return set(re.findall(r"[a-z0-9$£€¥]+", " ".join(t for t, _h in L).lower())) - {
+            "a", "the", "in", "for", "to", "at", "and", "your", "of", "with", "is", "+", "|"}
     cands = []
-    for name, (l1, l2) in tpl.items():
-        phrases = l1 + l2
-        head_txt = " ".join(t for t, _h in phrases).lower()
-        for cut in range(1, len(phrases)):
-            a1, a2 = phrases[:cut], phrases[cut:]
-            if not a1 or not a2 or not any(h for _t, h in a1) or not any(h for _t, h in a2):
-                continue
-            for l3, k in l3s:
-                if who and l3[0][0] == who and (who.lower() in head_txt or
-                                                 who.split()[0].lower() in head_txt):
-                    continue  # never repeat the level on line 3
-                lines = [a1, a2, l3]
+    for oid, l1 in O:
+        for mid, l2 in M:
+            for eid, l3 in E:
+                lines = [l1, l2, l3]
                 if not all(fits(L) for L in lines):
                     continue
+                w1, w2, w3 = words(l1), words(l2), words(l3)
+                if (w1 & w2) or (w2 & w3) or (w1 & w3):
+                    continue  # never repeat the same word/fact on two lines
                 px = [line_px(L) for L in lines]
                 if min(px[:2]) < 0.45 * MAX_W or px[2] < 0.36 * MAX_W:
-                    continue  # no short lines ("Tuition" alone)
+                    continue
                 avail = [slots(L) for L in lines]
-                pats = [pt for pt in PATTERNS if all(c in av for c, av in zip(pt, avail))]
+                pats = [pt for pt in PATTERNS if all(c in av for c, av in zip(pt, avail))
+                        and pt != last_pat]
                 if not pats:
                     continue
-                pats.sort(key=lambda pt: (pt == last_pat, len(set(pt)) < 3,
-                                          (seed + PATTERNS.index(pt)) % 7))
-                pat = pats[0]
-                score = (pat == last_pat, name == last_tpl, k.split()[0] == last_killer,
-                         len(set(pat)) < 3, -round(min(px) / MAX_W, 2),
-                         round((max(px) - min(px)) / MAX_W, 2))
-                cands.append((score, name, lines, k, pat, avail))
+                if oid == last_open or eid == last_end:
+                    continue
+                cands.append((min(px[:2]) / MAX_W - (0.3 if mid == last_mid else 0),
+                              oid, mid, eid, lines, pats, avail))
     if not cands:
         return None, ""
-    cands.sort(key=lambda c: c[0])
-    _s, name, lines, killer, chosen, avail = cands[0]
-    final = [[(t, i == a[c]) for i, (t, _h) in enumerate(L)] for L, c, a in zip(lines, chosen, avail)]
-    return final, f"{chosen}:{killer.split()[0]}:{name}"
+    # random among the fuller half, so every post gets a new hook
+    cands.sort(key=lambda c: -c[0])
+    pool = cands[:max(12, len(cands) // 2)]
+    _q, oid, mid, eid, lines, pats, avail = rnd.choice(pool)
+    pat = sorted(pats, key=lambda pt: (len(set(pt)) < 3, rnd.random()))[0]
+    final = [[(t, i == a[c]) for i, (t, _h) in enumerate(L)] for L, c, a in zip(lines, pat, avail)]
+    print(f"photo hook: {len(cands)} possible hooks for this post; picked {oid}/{mid}/{eid}")
+    return final, f"{pat}:{eid}:{oid}:{mid}"
 
 def _no_free(text):
     t = re.sub(r"(?i)\bfree of charge\b", "at no cost", text)
@@ -3008,7 +3088,7 @@ def _last_hook():
                                               "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/120"})
         with urllib.request.urlopen(req, timeout=10) as r:
             v = r.read().decode().strip()
-        return v if re.fullmatch(r"[SME]{3}:[A-Za-z]{2,12}(:T\d{1,2})?", v) else ""
+        return v if re.fullmatch(r"[SME]{3}(:[A-Za-z0-9]{1,12}){1,3}", v) else ""
     except Exception:
         return ""
 
