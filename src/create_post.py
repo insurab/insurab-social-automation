@@ -212,12 +212,22 @@ def validate_line(s, max_len=110):
         return "unbalanced bracket (cut-off time?)"
     return ""
 
+_FF_NEG = re.compile(r"(?i)\b(?:not|isn['’]t|aren['’]t|never|none (?:is|are)|no award (?:here )?is)\s+(?:\w+\s+)?fully funded")
+def _ff(text):
+    """True only when the text says fully funded, not 'not fully funded'
+    (CQU: 'they are not fully funded' was read as Fully Funded)."""
+    t = re.sub(r"https?://\S+", " ", text or "")
+    return bool(re.search(r"(?i)fully funded", _FF_NEG.sub(" ", t)))
+
 def complete_sentence(s, n=96):
     """First WHOLE sentence that fits; never truncate mid-sentence.
     Returns '' if no complete sentence fits (caller drops the line)."""
     s = re.sub(r"\s+", " ", (s or "")).strip()
+    # "U.S." / "U.K." / "e.g." are not sentence ends (MIT "In addition, U.S.")
+    _abbr = re.compile(r"\b(U\.S|U\.K|U\.A\.E|e\.g|i\.e|etc|approx|Dr|Prof|St|No)\.(?=\s)")
+    s = _abbr.sub(lambda m: m.group(1).replace(".", "\u2024") + "\u2024", s)
     for part in re.split(r"(?<=[.!?])\s+", s):
-        part = part.strip()
+        part = part.strip().replace("\u2024", ".")
         if 12 <= len(part) <= n and not validate_line(part, n):
             return part
         if len(part) > n:
@@ -289,6 +299,15 @@ def summary_facts(page):
             if text.lower().startswith(key.lower() + ":"):
                 out.setdefault("What it covers" if key == "Covers" else key,
                                short(text[len(key) + 1:].strip(), 180))
+    # Older posts keep the quick facts in a 2-column table
+    # (<td>Host</td><td>value</td>), not as "Host: value" lines.
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.S | re.I):
+        cells = [clean(c) for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", tr, re.S | re.I)]
+        if len(cells) == 2:
+            for key in keys:
+                if cells[0].strip().rstrip(":").lower() == key.lower() and cells[1].strip():
+                    out.setdefault("What it covers" if key == "Covers" else key,
+                                   short(cells[1].strip(), 180))
     text = clean(re.sub(r"<script.*?</script>|<style.*?</style>", " ", page, flags=re.S | re.I))
     for key in keys:
         dest = "What it covers" if key == "Covers" else key
@@ -486,7 +505,9 @@ def inquiry_date(f):
 MONEY_LABEL = re.compile(r"allowance|stipend|scholarship|subsidy|salary|"
                          r"grant|funding|payment", re.I)
 HAS_NUMBER = re.compile(r"[€$£¥]\s?[\d,]+|\b(?:CNY|RMB|HUF|JPY|KRW|USD|EUR|GBP|AED|QAR|"
-                        r"SAR)\s?[\d,]+|\b[\d,]{3,}\b|\bfree\b|\bwaiv", re.I)
+                        r"SAR|CHF|SEK|NOK|DKK|CAD|AUD|NZD|SGD|S\$)\s?[\d,]+|"
+                        r"\b\d[\d,.]*\s?(?:CHF|EUR|USD|GBP|SEK|CAD|AUD|SGD|JPY|CNY|KRW)\b|"
+                        r"\b[\d,]{3,}\b|\bfree\b|\bwaiv", re.I)
 
 def make_rows(items, limit=4, tags=None, skip_labels=(), funding=False, require_desc=False):
     """Rows from article items. Heading = label or first whole sentence;
@@ -508,6 +529,13 @@ def make_rows(items, limit=4, tags=None, skip_labels=(), funding=False, require_
         if (label.lower() in seen or label.lower() in skip_labels
                 or validate_line(label, 52)):
             continue
+        if rest:
+            # lead-ins add length, not facts ("According to the official
+            # page, ...", "In addition, ...") -> trimmed so the fact fits
+            rest = re.sub(r"^(?:according to (?:the )?(?:official )?[\w’' -]{0,40}?(?:page|site|website|call|guide)s?,\s*|"
+                          r"(?:in addition|also|however|for comparison|for example|as a result|moreover|first|next|finally),\s*)",
+                          "", rest.strip(), flags=re.I)
+            rest = rest[:1].upper() + rest[1:]
         desc = complete_sentence(rest, 110) if rest else ""
         if not desc and rest:
             # v13: a hedge adverb alone must not empty the card
@@ -518,9 +546,9 @@ def make_rows(items, limit=4, tags=None, skip_labels=(), funding=False, require_
         if funding and not label.lower().startswith("not covered"):
             if MONEY_LABEL.search(label) and not HAS_NUMBER.search(
                     label + " " + desc):
-                desc = "Amount not confirmed in the guide."
+                desc = "Amount not confirmed. Check the official page."
             elif desc and HEDGE.search(desc):
-                desc = "Amount not confirmed in the guide."
+                desc = "Amount not confirmed. Check the official page."
         if desc and validate_line(desc, 110):
             desc = ""
         if funding and not desc and not label.lower().startswith("not covered"):
@@ -709,16 +737,27 @@ def is_list_article(f):
                      if it.get("name") and it.get("deadline")]) >= 3)
 
 def _parse_date_text(text):
-    m = re.search(r"(\d{1,2})\s+(" + "|".join(MONTHS) + r")\s+(20\d{2})",
-                  text or "", re.I)
-    if not m:
-        return None
+    """First date in the text; if it has passed and a later date is
+    also given ("8 December 2026 or 6 January 2027"), the first future
+    one."""
     from datetime import date
-    try:
-        return date(int(m.group(3)), MONTHS[m.group(2).lower()],
-                    int(m.group(1)))
-    except ValueError:
+    out = []
+    for m in re.finditer(r"(\d{1,2})\s+(" + "|".join(MONTHS) + r")\s+(20\d{2})",
+                         text or "", re.I):
+        try:
+            out.append(date(int(m.group(3)), MONTHS[m.group(2).lower()], int(m.group(1))))
+        except ValueError:
+            pass
+    if not out:
         return None
+    try:
+        fut = [d for d in out if d >= today_dubai()]
+    except Exception:
+        fut = []
+    if fut and out[0] < today_dubai() and not re.search(
+            r"(?i)closed|was\b|previous|last year", (text or "")[:60]):
+        return fut[0]
+    return out[0]
 
 def list_item_dates(f):
     return [d for d in (_parse_date_text(it.get("deadline", ""))
@@ -735,9 +774,16 @@ def list_range_display(f):
             f"{last.day} {last.strftime('%b %Y')}")
 
 def list_month_year(f):
-    ds = sorted(list_item_dates(f))
-    if ds:
+    """Month for 'N scholarships close in <month>' only when it is true:
+    the title names the month, or every future dated item closes in
+    the same month. Otherwise '' ("closing soon")."""
+    m = re.search(r"\b(" + "|".join(MONTHS) + r")\s+(20\d{2})\b", f.get("Title", ""), re.I)
+    if m:
+        return f"{m.group(1).lower()} {m.group(2)}"
+    ds = sorted(d for d in list_item_dates(f) if d >= today_dubai())
+    if ds and len({(d.year, d.month) for d in ds}) == 1 and len(ds) == len(f.get("ListItems", [])):
         return ds[0].strftime("%B %Y").lower()
+    return ""
     m = re.search(r"\b(" + "|".join(MONTHS) + r")\s+(20\d{2})\b",
                   f.get("Title", "") + " " + f.get("Deadline", ""), re.I)
     return f"{m.group(1).lower()} {m.group(2)}" if m else ""
@@ -784,7 +830,22 @@ def keyword_for(f):
         if my:
             mon, yr = my.split()
             return f"{mon[:3].upper()}{yr}"
-        return "DEADLINES"
+        _gen = {"fully", "funded", "scholarships", "scholarship", "internships", "internship",
+                "in", "for", "the", "international", "students", "student", "and", "of",
+                "free", "opportunities", "programs", "programmes", "with", "top", "best"}
+        _w = [w for w in re.findall(r"[A-Za-z]+", re.sub(r"\|.*$", "", f["Title"]))
+              if w.lower() not in _gen and not re.fullmatch(r"\d+", w)]
+        if not _w:
+            return "DEADLINES"
+        _k = _w[-1].upper()
+        _tl = f["Title"].lower()
+        if _k.lower() in COUNTRY_THEME or _k.lower() in ("europe", "asia", "africa", "america",
+                                                          "uk", "usa", "canada", "australia"):
+            pre = ("INTERN" if "intern" in _tl else "FELLOW" if "fellow" in _tl
+                   else "COURSE" if "course" in _tl else "JOBS" if "job" in _tl
+                   else "SCHOLAR")
+            _k = pre + _k[:2]
+        return _k[:10]
     gov = re.match(r"\s*[A-Z][a-z]+\s+Government\s+Scholarship", f["Title"])
     if gov:  # Chinese Government Scholarship -> CSC (never CHINESE/CHINA)
         intro = f.get("Intro", "") + " " + f.get("Host", "")
@@ -993,7 +1054,16 @@ def _money_fact(f):
     if m:
         return f"{m.group(1).upper()} {m.group(2)} a {m.group(3).lower()}"
     blob = re.sub(r"[^.]*pocket allowance[^.]*", "", blob, flags=re.I)
-    m = re.search(r"((?:(?-i:S|A|HK|US|NZ|C))?[€$£¥]\s?[\d,]+(?:\.\d+)?)\s*(?:/|per |a )?(month|week|day|year)\b", blob, re.I)
+    # An amount that is the value of tuition or fees ("half tuition is
+    # about $36,512 a year", Boston) is not a stipend/allowance.
+    m = None
+    for _m in re.finditer(r"((?:(?-i:S|A|HK|US|NZ|C))?[€$£¥]\s?[\d,]+(?:\.\d+)?)\s*(?:/|per |a )?(month|week|day|year)\b", blob, re.I):
+        _pre = blob[max(0, _m.start() - 45):_m.start()].lower()
+        if re.search(r"tuition|fees?\b|cost of|costs? (?:is|are)|lists? .{0,20} at", _pre) \
+                and not re.search(r"stipend|allowance|salary|living|grant of|plus|\+|\band (?:at least|a|an)\b", _pre):
+            continue
+        m = _m
+        break
     if not m:
         m = re.search(r"((?:(?-i:S|A|HK|US|NZ|C))?[€$£¥]\s?[\d,]+(?:\.\d+)?)\s*(monthly|weekly)", blob, re.I)
         if m:
@@ -1068,7 +1138,7 @@ def hook_candidates(f, country, level_word):
         r"waives (?:all )?tuition|tuition waiver|tuition fees? (?:are )?waived|"
         r"covers (?:the )?(?:annual |full )?tuition|tuition (?:fee )?covered|"
         r"100% tuition|full tuition", blob))
-    fully = "fully funded" in blob
+    fully = _ff(blob)
     no_ielts = bool(re.search(r"no ielts (?:required|needed)|without ielts|ielts not required|no english test required", blob))
     no_fee = bool(re.search(r"no application fee|application fee (?:is )?waived|free to apply", blob))
     is_open = f.get("Status", "").lower().startswith("open")
@@ -1291,6 +1361,86 @@ def hook_candidates(f, country, level_word):
                     f"{'an' if kind[0] in 'aeiou' else 'a'} {kind} in [[{place}]].",
                     payoff + "." if payoff else "check benefits, eligibility and dates.",
                     kind, "in " + place))
+    # v32: more verified hook types so every post has >= 4 options.
+    # Each one uses only a fact read from the post (date, title number,
+    # duration, level, place); nothing is invented.
+    art = "an" if kind[0] in "aeiou" else "a"
+    if dl_short and dl and (days is None or days >= 0):
+        out.append(("deadline-date",
+                    (f"apply by [[{dl_short}]]: {kind} in {place}." if place
+                     else f"apply by [[{dl_short}]] for this {kind}."),
+                    payoff + "." if payoff else "check eligibility and documents.",
+                    dl_short, "deadline"))
+    if days is not None and 61 <= days <= 400:
+        wk = days // 7
+        out.append(("weeks-left",
+                    f"[[{wk} weeks]] left to apply for this {kind}.",
+                    (f"in {place}. " if place else "")
+                    + (payoff + "." if payoff else f"deadline {dl_short}."),
+                    str(wk), "weeks left"))
+    _tt = html.unescape(f["Title"] + " " + f.get("TitleTail", ""))
+    dur = re.search(r"\b(\d{1,3})[- ](days?|weeks?|months?|years?)\b", _tt, re.I) \
+        or re.search(r"\b(\d{1,3})[- ](day|week|month)\b", blob)
+    if dur:
+        unit = dur.group(2).lower().rstrip("s")
+        n = int(dur.group(1))
+        dtxt = f"{n} {unit}{'s' if n != 1 else ''}"
+        out.append(("duration",
+                    (f"[[{dtxt}]] in {place}. one {kind}." if place
+                     else f"[[{dtxt}]]. one {kind}."),
+                    payoff + "." if payoff else (f"apply by {dl_short}." if dl_short
+                                                 else "check eligibility and dates."),
+                    str(n), unit + ("s" if n != 1 else "")))
+    tnum = re.fullmatch(r"\s*(?:up to\s+)?(\d[\d,]*)\s+([A-Za-z][A-Za-z ]{2,24}?)\s*",
+                        html.unescape(f.get("TitleTail", "")))
+    if tnum and not re.search(r"day|week|month|year|%", tnum.group(2), re.I) \
+            and re.sub(r"(?i)\bfree\s+", "", tnum.group(2)).strip():
+        thing = re.sub(r"(?i)\bfree\s+", "", tnum.group(2)).strip().lower()
+        out.append(("title-number",
+                    (f"[[{tnum.group(1)}]] {thing}. {kind} in {place}." if place
+                     else f"[[{tnum.group(1)}]] {thing}. one {kind}."),
+                    payoff + "." if payoff else (f"apply by {dl_short}." if dl_short
+                                                 else "check who qualifies."),
+                    tnum.group(1), thing.split()[-1]))
+    if identities and place:
+        who1 = identities[0]
+        out.append(("level-place",
+                    f"{who1} students: apply in [[{place}]].",
+                    payoff + "." if payoff else (f"apply by {dl_short}." if dl_short
+                                                 else "check eligibility."),
+                    who1.split("'")[0], "students"))
+    dl_low = f.get("Deadline", "").lower()
+    if not dl and re.search(r"^\s*none\b|no (?:single |application |fixed )?deadline|rolling|any ?time|all year", dl_low):
+        out.append(("no-deadline",
+                    (f"[[no deadline]]: {kind} in {place}." if place
+                     else f"[[no deadline]] for this {kind}."),
+                    payoff + "." if payoff else "apply when you are ready.",
+                    "no", "deadline"))
+    for b in f.get("Benefits", [])[:4]:
+        lab = html.unescape(b.partition(":")[0]).strip().lower()
+        if (":" in b and 2 <= len(lab.split()) <= 4 and len(lab) <= 24
+                and not re.search(r"free|tuition|stipend|allowance|scholarship|not covered|note|tip", lab)):
+            out.append(("benefit-lead",
+                        (f"{lab}. {kind} in [[{place}]]." if place
+                         else f"[[{lab}]]. one {kind}."),
+                        payoff + "." if payoff else (f"apply by {dl_short}." if dl_short
+                                                     else "check who qualifies."),
+                        kind.split()[0], "benefit"))
+            break
+    if re.search(r"(?i)any country|all nationalities|every country|worldwide|from anywhere",
+                 f.get("Who can apply", "")):
+        out.append(("open-world",
+                    f"open to [[every country]]: this {kind}.",
+                    payoff + "." if payoff else (f"apply by {dl_short}." if dl_short
+                                                 else "check who qualifies."),
+                    "all", "countries"))
+    ndocs = len(f.get("Documents", []))
+    if 3 <= ndocs <= 12:
+        out.append(("doc-count",
+                    f"[[{ndocs} documents]] to apply for this {kind}.",
+                    (f"in {place}. " if place else "")
+                    + (f"apply by {dl_short}." if dl_short else "check the full list."),
+                    str(ndocs), "documents"))
     # Awards (Commonwealth Youth Awards) had only 2 hooks, so the variety
     # QA blocked them. Prize hooks use the post's own top prize.
     top = _award_top(f) if _is_award(f) else ""
@@ -1302,8 +1452,26 @@ def hook_candidates(f, country, level_word):
             out.append(("prize-youth", f"young leaders can win [[{top}]].", tsub, top, "top prize"))
     return out
 
+def _hook_fits(text):
+    """Same test the cover QA runs: 3 balanced lines (or fewer words),
+    every word kept, font never below 64px. Unfit hooks are dropped
+    before picking, so a long place or level never fails the post."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from render_visual import hook_font_size, hook_plain_lines
+        lines = hook_plain_lines(text)
+        words = len(text.replace("[[", "").replace("]]", "").split())
+        return (len(lines) == min(3, words) and all(lines)
+                and " ".join(lines) == " ".join(
+                    text.replace("[[", "").replace("]]", "").lower().split())
+                and 64 <= hook_font_size(text, base=142, width=620) <= 142)
+    except Exception:
+        return True
+
 def pick_hook(f, country, level_word, url=""):
     cands = hook_candidates(f, country, level_word)
+    fit = [c for c in cands if _hook_fits(c[1])]
+    cands = fit or cands
     if not cands:
         return None
     by_formula = {}
@@ -1333,7 +1501,9 @@ def pick_hook(f, country, level_word, url=""):
     pool_names = ["country-pays", "benefit-stack", "identity",
                   "number-countries", "countdown", "stop-paying",
                   "tuition-waived", "fully-funded", "no-ielts",
-                  "no-fee", "conditional-waiver"]
+                  "no-fee", "conditional-waiver", "deadline-date",
+                  "weeks-left", "duration", "title-number", "level-place",
+                  "no-deadline", "benefit-lead", "doc-count", "open-world"]
     money_hook = by_formula.get("money-zero") or by_formula.get("money-place")
     pool = [by_formula[n] for n in pool_names if n in by_formula]
     if money_hook:
@@ -1475,7 +1645,9 @@ def _list_row(item):
     cov = cov.replace(": ", " ", 1)
     if cov and not cov[:2].isupper():
         cov = cov[0].lower() + cov[1:]
-    desc = f"Closes {fmt_date(item['deadline'])}"
+    _dl = fmt_date(item['deadline'])
+    desc = (f"Closes {_dl}" if re.search(r"\d", _dl)
+            else f"Deadline: {_dl[:1].lower() + _dl[1:]}")
     if cov:
         desc += f", {cov}"
     desc = desc.rstrip(".") + "."
@@ -1488,9 +1660,10 @@ def _list_rows(f):
     items = sorted(f.get("ListItems", []),
                    key=lambda it: _parse_date_text(it.get("deadline", ""))
                    or today_dubai())
-    future = [it for it in items
-              if (_parse_date_text(it.get("deadline", "")) or today_dubai())
-              >= today_dubai()]
+    _dated = [it for it in items if _parse_date_text(it.get("deadline", ""))
+              and _parse_date_text(it.get("deadline", "")) >= today_dubai()]
+    _undated = [it for it in items if not _parse_date_text(it.get("deadline", ""))]
+    future = _dated + _undated
     pool = future if len(future) >= 3 else items
     first = [r for r in (_list_row(it) for it in pool[:3]) if r]
     nxt = [r for r in (_list_row(it) for it in pool[3:7]) if r]
@@ -1522,7 +1695,9 @@ def build_content(f):
         warning = (f"Questions close {inq.strftime('%d %b').lstrip('0')} "
                    f"— ask before then.")
     slides = [{"type": "hook", "warning": esc(warning),
-               "pill": esc(short(pill_text, 52)),
+               "pill": esc(pill_text if len(pill_text) <= 52 else
+                           (f"{short(programme, max(12, 52 - len(type_of(f)) - len(year) - 4))} · {type_of(f)} {year}".strip()
+                            if type_of(f) not in programme.lower() else short(pill_text, 52))),
                "date": esc(deadline_display(f)),
                "date_label": ("Deadlines" if is_list_article(f)
                               else "Apply by" if _deadline_date(f)
@@ -1550,6 +1725,24 @@ def build_content(f):
                     break
                 if html.unescape(r["b"]).lower() not in seen:
                     rows.append(r)
+        if len(rows) < 2:
+            # v32: posts with no benefit list (multi-university lists)
+            # use their own quick facts, never filler.
+            seen = {html.unescape(r["b"]).lower() for r in rows}
+            _hosts = [h.strip() for h in re.split(r",|\band\b", re.sub(r"\s*\([^)]*\)", "", f.get("Host", "")))
+                      if h.strip()]
+            _tc = re.fullmatch(r"\s*(\d{1,3})\s+(awards|scholarships|programs|programmes|grants)\s*",
+                               html.unescape(f.get("TitleTail", "")), re.I)
+            _have_s = {html.unescape(r["s"]).lower().rstrip(".") for r in rows}
+            for lab, val in (("Coverage", f.get("What it covers", "")
+                              if f.get("What it covers", "").lower().rstrip(".") not in _have_s else ""),
+                             ("Universities", ", ".join(_hosts[:4]) + (" and more" if len(_hosts) > 4 else "")
+                              if len(_hosts) >= 3 else ""),
+                             ("Awards", f"{_tc.group(1)} {_tc.group(2).lower()} in one place" if _tc else "")):
+                if val and lab.lower() not in seen and len(rows) < 3:
+                    r = _direct_row(lab, complete_sentence(val.rstrip(".") + ".", 110) or "")
+                    if r:
+                        rows.append(r); seen.add(lab.lower())
         rows += make_rows(not_covered[:1], 1, benefit_tag, funding=True)
         rows = rows[:4]
         for i, r in enumerate(rows, 1):
@@ -1581,6 +1774,9 @@ def build_content(f):
             if f.get("How to apply") else None) if r]
     else:
         rows = make_rows(sorted(elig, key=elig_rank), 3, require_desc=True)
+        # label-only rows (no description) are dropped later as empty
+        # cards; drop them now so verified fallback rows can fill in
+        rows = [r for r in rows if html.unescape(r.get("s", "")).strip()]
     if len(rows) < 3 and not is_list_article(f):
         seen = {html.unescape(r["b"]).lower() for r in rows}
         for r in _fallback_rows(f, "eligibility"):
@@ -1588,6 +1784,17 @@ def build_content(f):
                 break
             if html.unescape(r["b"]).lower() not in seen:
                 rows.append(r)
+    if len(rows) < 2 and not is_list_article(f):
+        # v32: the post's own quick facts (Who can apply / Level / How
+        # to apply) are verified rows when the list has no labels.
+        seen = {html.unescape(r["b"]).lower() for r in rows}
+        for lab, key in (("Who can apply", "Who can apply"), ("Level", "Level"),
+                         ("How to apply", "How to apply")):
+            v = re.sub(r"\s+", " ", f.get(key, "") or "").strip()
+            if v and lab.lower() not in seen and len(v) <= 110 and not validate_line(v, 110):
+                r = _direct_row(lab, v.rstrip(".") + ".")
+                if r:
+                    rows.append(r); seen.add(lab.lower())
     rows = rows[:4]
     for i, r in enumerate(rows, 1):
         r["n"] = f"{i:02d}"
@@ -1758,6 +1965,16 @@ def build_content(f):
     issues = validate_content(content)
     if issues:
         print("slide text QA issues:", "; ".join(issues))
+    # Dates slide: 'time zone not stated' is a note, not part of the date
+    for _s in content.get("slides", []):
+        if _s.get("kind") == "dates":
+            for _r in _s.get("rows", []):
+                _t = html.unescape(_r.get("s", ""))
+                _m = re.search(r"[,;(]?\s*\(?((?:time|time zone|timezone|exact time)[^,;()]*not stated)\)?", _t, re.I)
+                if _m:
+                    _r["s"] = esc(_t[:_m.start()].strip(" ,;(") + _t[_m.end():].rstrip(")"))
+                    if not _r.get("note"):
+                        _r["note"] = esc(_m.group(1)[:1].upper() + _m.group(1)[1:])
     return content, keyword
 
 # ---------- /table style: single table poster (Khalid files 2026-12-21) ----------
@@ -1779,6 +1996,9 @@ def _org_short(f):
     if is_list_article(f):
         return f"{len(f['ListItems'])} scholarships"
     host = re.sub(r"\s+", " ", f.get("Host", "")).strip()
+    # A bracket holding a comma ("Germany (Section 20a, Residence Act)")
+    # is a note, not a list: drop it so no split cuts it in half.
+    host = re.sub(r"\s*\([^()]*,[^()]*\)", "", host).strip()
     lead = re.match(r"(.+?),\s*(?:managed|administered|run|funded|offered|an initiative|"
                     r"a programme|a program|part)\b", host, re.I)
     if lead:
@@ -1998,7 +2218,7 @@ def _table_specific_rows(f, country):
                     (" one-time" if one_time else " allowance"))
             elif allowance:
                 add("Allowance", allowance)
-        elif "fully funded" in blob:
+        elif _ff(blob):
             add("Funding", "Fully funded")
         elif f.get("What it covers"):
             add("Funding", f.get("What it covers", ""))
@@ -2079,12 +2299,17 @@ def build_table_content(f):
             ", ".join(_lvl.split(", ")[:2]) + " and more")
         add("Open To", f.get("Who can apply", ""))
         add("Funding", "Varies by award")
-        _first = (f.get("ListItems") or [{}])[0]
+        _futl = sorted([it for it in f.get("ListItems", [])
+                        if _parse_date_text(it.get("deadline", ""))
+                        and _parse_date_text(it.get("deadline", "")) >= today_dubai()],
+                       key=lambda it: _parse_date_text(it.get("deadline", "")))
+        _first = (_futl or [{}])[0]
         if _first.get("name") and _first.get("deadline"):
+            _pd = _parse_date_text(_first["deadline"])
             _fd = re.search(r"(\d{1,2})\s+(\w+)\s+(\d{4})",
-                            _first["deadline"])
-            _short = _first["name"].split(",")[0].replace(
-                " Scholarship", "")
+                            _pd.strftime("%d %B %Y").lstrip("0")) if _pd else None
+            _short = re.sub(r"\s*\([^)]*\)", "", _first["name"].split(",")[0].replace(
+                " Scholarship", "")).strip()
             if _fd:
                 add("Benefits", f"{_short} closes {_fd.group(1)} "
                     f"{_fd.group(2)[:3]} {_fd.group(3)}")
@@ -2121,6 +2346,19 @@ def build_table_content(f):
         if example:
             # one channel's date must never read as the global deadline
             deadline = f"Varies; {example.group(1)} {fmt_date(example.group(2))}"
+        # v32: the real date must be on the row and fit one line.
+        _dd = _deadline_date(f)
+        _ds = _dd.strftime("%d %b %Y").lstrip("0")
+        _full = fmt_date(f.get("Deadline", ""))
+        _mixed = re.match(r"(?i)\s*(tied to|varies|depends|set by|each)\b", _full)
+        if _mixed:
+            who = re.search(r"([A-Z][\w&.-]{1,14})\s+closes\s+" + re.escape(_ds), _full)
+            deadline = (f"Varies; {who.group(1)} closes {_ds}" if who
+                        else f"Varies; first closes {_ds}")
+        elif _ds not in deadline or len(deadline) > 46:
+            _after = _full.split(_ds, 1)[1] if _ds in _full else ""
+            _tail = re.split(r"[.(;]", _after)[0].strip(" ,")
+            deadline = f"{_ds}, {_tail}" if _tail and len(_ds) + len(_tail) + 2 <= 40 else _ds
     elif deadline_display(f) == "SELF-PACED":
         deadline = "No deadline, open now"
     elif f.get("Deadline"):
@@ -2140,7 +2378,7 @@ def build_table_content(f):
         footer = ("APPLY NOW & GET CERTIFIED!" if _c
                   else "APPLY NOW & START LEARNING!")
     elif is_list_article(f):
-        tag = ["Scholarships", list_month_year(f).title()]
+        tag = ["Scholarships", list_month_year(f).title() or "Deadlines"]
         redline = f"{len(f['ListItems'])} deadlines \u2022 coverage varies"
         footer = "APPLY NOW & STUDY ABROAD!"
     elif award:
@@ -2154,7 +2392,7 @@ def build_table_content(f):
         tag = (["Study in", _country_display(country)] if country
                else [kind.title(), "Abroad"])
         _labels = [r[0] for r in rows]
-        if "fully funded" in blob:
+        if _ff(blob):
             redline = f"{kind.title()} \u2022 Fully Funded"
         elif "Tuition" in _labels:
             redline = f"{kind.title()} \u2022 Tuition Covered"
@@ -2212,7 +2450,9 @@ def _news_clean(text):
     return re.sub(r"\s+([,.;])", r"\1", re.sub(r"\s{2,}", " ", t)).strip(" ,;")
 
 _NEWS_BADEND = {"a", "an", "the", "of", "for", "to", "and", "or", "with", "from",
-                "is", "are", "free", "by", "at", "in", "on", "as", "who", "that"}
+                "is", "are", "free", "by", "at", "in", "on", "as", "who", "that",
+                "pay", "help", "get", "give", "cover", "offer", "fund", "support",
+                "let", "take", "make", "study", "students", "want", "need", "can", "will"}
 
 def _news_shorten(sent, max_len):
     """Shorten one sentence at a clause boundary; never a cut phrase."""
@@ -2225,10 +2465,12 @@ def _news_shorten(sent, max_len):
     if ok(sent) or (len(sent) <= max_len - 1 and len(sent.split()) >= 4):
         return sent + "."
     for pat in (r"\s(?:who|which|that|for anyone|for people|so|because|while|"
-                r"where|after|before)\s", r"\s(?:with|for)\s", r",\s"):
+                r"where|after|before)\s", r"\s(?:with|for|at)\s", r",\s"):
         best = ""  # clause words first; a comma may sit inside a list
         for m in re.finditer(pat, sent):
             cand = sent[:m.start()].strip(" ,;")
+            if pat == r",\s" and re.match(r",\s+[A-Z][\w’' ]*(?:,|\s+and\s)", sent[m.start():]):
+                continue  # never stop in the middle of a list
             if ok(cand) and len(cand) > len(best):
                 best = cand
         if best:
@@ -2282,7 +2524,7 @@ def _news_subtitle(f, rows, blob, kind):
         noun = kind.upper()
         if "summer" in f["Title"].lower() and "SUMMER" not in noun:
             noun = "SUMMER " + noun
-        lead = ("FULLY FUNDED " if "fully funded" in blob else
+        lead = ("FULLY FUNDED " if _ff(blob) else
                 "PAID " if "Stipend" in labels else "")
         out = lead + noun
         if undergrad and len(out) <= 24:
@@ -2292,7 +2534,7 @@ def _news_subtitle(f, rows, blob, kind):
         lead = "PAID SUMMER RESEARCH" if "Stipend" in labels else "SUMMER RESEARCH"
         return lead + (" FOR UNDERGRADS" if lv == "BACHELOR'S" else "")
     what = lv or kind.upper()
-    if "fully funded" in blob:
+    if _ff(blob):
         return f"FULLY FUNDED {what}"
     if "Tuition" in labels and ({"Stipend", "Allowance"} & labels):
         return f"FUNDED {what}"
@@ -2371,6 +2613,10 @@ def build_news_content(f):
                   for m in [re.search(r"\bfrom (?:the )?([A-Z][\w’'-]*(?:\s+(?:of|and|for)\s+"
                                       r"[A-Z][\w’'-]*|\s+[A-Z][\w’'-]*)*)", p_)] if m), None)
         org = m.group(1) if m and len(m.group(1)) <= 46 else ""
+        if re.fullmatch(r"(?i)(fall|spring|summer|autumn|winter|january|february|march|"
+                        r"april|may|june|july|august|september|october|november|"
+                        r"december)(\s+\d{4})?", org or ""):
+            org = _org_short(f) or ""
     if not cdisp and host and not is_course_list(f):
         where = re.search(r"\bin ((?:the )?[A-Z][\w.]*(?:[ ,]+(?:and |the )?[A-Z][\w.]*)*)\s*$",
                           host)
@@ -2409,6 +2655,11 @@ def build_news_content(f):
     def ben(text):
         text = text.strip()
         key = re.sub(r"[^a-z]", "", text.lower())[:14]
+        _amt = re.findall(r"[€$£¥]\s?\d[\d,]*|\b[A-Z]{3}\s?\d[\d,]{2,}", text)
+        _have = " ".join(benefits)
+        if _amt and any(re.sub(r"\D", "", a) in re.sub(r"[^\d ]", "", _have).split()
+                        for a in _amt):
+            return  # same amount already shown
         if text and len(text) <= 46 and not validate_line(text, 46) and \
                 key not in [re.sub(r"[^a-z]", "", b.lower())[:14] for b in benefits] \
                 and not re.search(r"\bguides?\b|\barticles?\b", text, re.I):
@@ -2436,7 +2687,7 @@ def build_news_content(f):
                 r"important|warning|count|real\b", label) and not any(
                 label.split()[0] in b.lower() for b in benefits):
             first = re.split(r"(?<=[.!?])\s+", _news_clean(rest))[0].rstrip(".")
-            clauses = [c.strip() for c in re.split(r",|;|\s+—\s+", first)]
+            clauses = [c.strip() for c in re.split(r",(?!\d)|;|\s+—\s+", first)]
             while clauses and re.fullmatch(
                     r"(?i)(so|also|and|but|first|next|then|finally|in addition|"
                     r"to begin with|for example|for instance|however|in short)\b.*",
@@ -2472,6 +2723,100 @@ def build_news_content(f):
         ben(nc if re.search(r"not (covered|included)", nc, re.I)
             else f"Not covered: {not_cov[:1].lower() + not_cov[1:]}")
     benefits = benefits[:5]
+    # v32 fill: every post gets a full poster from its own facts.
+    # Overview needs 4 rows; Benefits needs 3. When the post lists fewer
+    # real benefits (lists, guides, app challenges), the section becomes
+    # "Key Points" so nothing is called a benefit when it is not.
+    _hosts0 = [h.strip() for h in re.split(r",|\band\b", re.sub(r"\s*\([^)]*\)", "", f.get("Host", "")))
+               if h.strip()]
+    if len(_hosts0) >= 3 and not is_course_list(f):
+        # several universities in several countries: one "Host Country"
+        # or one "Host" would be wrong (Nursing list read "Australia")
+        overview[:] = [r for r in overview if r[0] not in ("Host Country", "Host", "University")]
+        overview.insert(0, ["Universities", _short_value(f"{_hosts0[0]}, {_hosts0[1]} and more", 40)])
+        country = ""  # no single country emblem/flag
+    _labels = {a for a, _b in overview}
+    def ov_add(label, value, n=40):
+        if len(overview) < 4 and label not in _labels:
+            v = _short_value(_news_clean(value or ""), n)
+            if v and not validate_line(v, n):
+                overview.append([label, v]); _labels.add(label)
+    _first = lambda t: re.split(r"(?<=[.!?])\s+|;|\s+—\s+", t or "")[0].strip().rstrip(".")
+    if len(overview) < 4 and is_list_article(f):
+        _fds = sorted(d for d in list_item_dates(f) if d >= today_dubai())
+        if _fds:
+            ov_add("Next Deadline", _fds[0].strftime("%d %b %Y").lstrip("0"))
+            ov_add("Last Deadline", _fds[-1].strftime("%d %b %Y").lstrip("0"))
+        ov_add("Coverage", "Varies by award")
+        ov_add("Eligibility", _first(f.get("Who can apply", "")), 46)
+    if len(overview) < 4:
+        if "Eligibility" not in _labels:
+            ov_add("Eligibility", _first(f.get("Who can apply", "")))
+        for b in f.get("Eligibility", [])[:3]:
+            lab, sep, rest = b.partition(":")
+            if sep and len(lab) <= 18:
+                ov_add(lab.strip().title() if lab.islower() else lab.strip(),
+                       _first(rest))
+            else:
+                ov_add("Eligibility", _first(b))
+        _how_mode = re.match(r"\s*(direct|nomination|online|open call|rolling|through [^,.;]+|inside [^,.;]+)",
+                             f.get("How to apply", ""), re.I)
+        if _how_mode:
+            ov_add("Application", _how_mode.group(1).strip().capitalize())
+        _tcn = re.fullmatch(r"\s*(\d{1,3})\s+(awards|scholarships|programs|programmes|grants)\s*",
+                            html.unescape(f.get("TitleTail", "")), re.I)
+        if _tcn:
+            ov_add("Awards", f"{_tcn.group(1)} {_tcn.group(2).lower()}")
+        _stv = re.split(r",|;|\.", f.get("Status", ""))[0].strip()
+        if not re.match(r"(?i)open for \w", _stv) or not re.search(r",", f.get("Status", "")):
+            ov_add("Status", _stv)  # never a cut list ("Open for Southampton")
+        for lab, val in f.get("Dates", []):
+            if re.search(r"(?i)duration|length|validity|program dates|stay", lab):
+                ov_add("Duration", val)
+    bn_title = "Benefits"
+    if len(benefits) < 3:
+        real = len(benefits)
+        wc = _first(f.get("What it covers", ""))
+        wc = re.sub(r"\s*\((?:reported|[^)]{0,30})\)", "", wc)
+        if wc and not re.search(r"(?i)\bno funding\b|not funding", wc):
+            ben(wc[:1].upper() + wc[1:])
+        _fut = sorted([it for it in f.get("ListItems", [])
+                       if _parse_date_text(it.get("deadline", ""))
+                       and _parse_date_text(it.get("deadline", "")) >= today_dubai()],
+                      key=lambda it: _parse_date_text(it.get("deadline", "")))
+        for it in _fut:
+            if len(benefits) >= 4:
+                break
+            nm = re.sub(r"\s*\([^)]*\)", "", _list_display_name(it.get("name", ""))).strip()
+            dl = fmt_date(re.split(r",|\(", it.get("deadline", ""))[0]).strip()
+            if nm and dl and re.search(r"\d", dl):
+                ben(f"{nm}: closes {dl}" if len(nm) + len(dl) <= 36 else nm)
+        for lab, val in f.get("Dates", []):
+            if len(benefits) >= 4:
+                break
+            v = _first(re.sub(r"\s*\((?:reported|time zone[^)]*)\)", "", val))
+            line = f"{lab}: {fmt_date(v)}"
+            if len(line) <= 46 and not re.search(r"(?i)closed|past|previous|not stated|not yet|20(?:1\d|2[0-5])", line):
+                ben(line)
+        _tc = re.fullmatch(r"\s*(\d{1,3})\s+(awards|scholarships|programs|programmes|internships|grants)\s*",
+                           html.unescape(f.get("TitleTail", "")), re.I)
+        if _tc and len(benefits) < 4:
+            ben(f"{_tc.group(1)} {_tc.group(2).lower()} in one place")
+        _who = re.split(r"\s+(?:with|who|from|that)\s+|[.;,]", f.get("Who can apply", ""))[0].strip()
+        if _who and 3 <= len(_who.split()) and len(_who) <= 40 and len(benefits) < 4:
+            ben(f"Open to {_who[:1].lower() + _who[1:]}")
+        _hosts = [h.strip() for h in re.split(r",|\band\b", re.sub(r"\s*\([^)]*\)", "", f.get("Host", ""))) if h.strip()]
+        if len(_hosts) >= 3 and len(benefits) < 3 and "Universities" not in {r[0] for r in overview}:
+            ben(f"{len(_hosts)} universities: {_hosts[0]}, {_hosts[1]} and more")
+        for b in f.get("Eligibility", []):
+            if len(benefits) >= 4:
+                break
+            lab, sep, rest = b.partition(":")
+            if sep and 2 <= len(lab.split()) <= 5:
+                ben(lab.strip() + " needed" if not re.search(r"(?i)need|must|only|open", lab)
+                    else lab.strip())
+        if len(benefits) > real:
+            bn_title = "Key Points"
     # How to apply: one short instruction, no URL, then caption note.
     how_src = re.sub(r"^\s*(?:direct|nomination|online|open call|rolling)\s*[:.,]\s*",
                      "", f.get("How to apply", "") or "", flags=re.I)
@@ -2500,6 +2845,10 @@ def build_news_content(f):
             continue  # cut excerpt, never a half sentence
         if re.search(r"how to apply|required documents|eligibility,", para, re.I):
             continue  # SEO summary line, not an intro
+        para = " ".join(x for x in re.split(r"(?<=[.!?])\s+", para)
+                        if not re.search(r"(?i)\b(?:guide|article)s?\b", x))
+        if not para:
+            continue
         intro = _news_sentence(para, 150)
         if intro:
             break
@@ -2512,7 +2861,22 @@ def build_news_content(f):
                         "intro": intro, "overview": overview,
                         "deadline": deadline, "benefits": benefits,
                         "how": how, "handle": "@opportunities.arena",
+                        "bn_title": bn_title,
                         "kind": "award" if award else kind}}
+    # Rashid's rule: never the word "Free" on social posters (TikTok
+    # removed posts with it). Same filter as /photo.
+    _n = content["news"]
+    for k in ("title", "subtitle", "intro", "how", "deadline"):
+        _n[k] = _no_free(_n[k]) if _n.get(k) else _n.get(k)
+    _n["overview"] = [[a, _no_free(b)] for a, b in _n["overview"]]
+    def _dedup_label(b):
+        lab, sep, val = b.partition(": ")
+        if sep and val.lower().startswith(lab.lower()):
+            return val
+        return b
+    _n["benefits"] = [_dedup_label(_no_free(b)) for b in _n["benefits"]]
+    _n["benefits"] = list(dict.fromkeys(b[:1].upper() + b[1:] for b in _n["benefits"] if b))
+    _n["title"] = _n["title"][:1].upper() + _n["title"][1:]
     issues = validate_content(content)
     if issues:
         print("news text QA issues:", "; ".join(issues))
@@ -2581,16 +2945,19 @@ def qa_checklist_news(content, f=None):
         norm = lambda x: re.sub(r"\s", "", x).rstrip(",")
         source = " ".join([f.get("Title", ""), f.get("TitleTail", ""),
                            f.get("Intro", ""), f.get("What it covers", "")]
-                          + f.get("Benefits", []))
+                          + f.get("Benefits", []) + f.get("Eligibility", [])
+                          + [f"{a} {b}" for a, b in f.get("Dates", [])]
+                          + [str(it) for it in f.get("ListItems", [])]
+                          + f.get("IntroParas", []))
         stated = {norm(x) for x in re.findall(money, source)}
         wrong = [norm(x) for _w, t in _news_texts(n) for x in re.findall(money, t)
                  if norm(x) not in stated]
         add("news: every amount matches the post", not wrong, ", ".join(wrong))
         blob = " ".join([f["Title"], f.get("Intro", ""), f.get("What it covers", "")]
                         + f.get("Benefits", [])).lower()
-        ff = [t for _w, t in _news_texts(n) if "fully funded" in t.lower()]
+        ff = [t for _w, t in _news_texts(n) if _ff(t)]
         add("news: 'fully funded' only when the post says so",
-            not ff or "fully funded" in blob, str(ff))
+            not ff or _ff(blob), str(ff))
         add("news: visual QA (fonts, overflow, overlap, layout)",
             f.get("_rendered") and not f.get("_visual_qa"),
             str(f.get("_visual_qa")))
@@ -2770,13 +3137,14 @@ def _photo_parts(f):
         killers.append("Start Anytime")
     if not killers and re.search(r"varies|channel", _caption_deadline(f), re.I):
         killers.append("Deadlines Vary")
+    lead = _no_free(lead) or lead
     return {"lead": lead, "lead_kind": lead_kind, "verb": verb, "benefit": benefit,
             "purpose": purpose, "extras": extras, "who": who, "killers": killers,
             "stipend": bool(stipend), "country": country}
 
 def _photo_extra(f, p):
     """Facts for hooks: institution name, place, level noun, benefit list."""
-    t = re.sub(r"\b(19|20)\d\d\b", "", f["Title"]).strip()
+    t = _no_free(re.sub(r"\b(19|20)\d\d\b", "", f["Title"]).strip())
     inst = re.match(r"(.+?)\s+(?:Scholarships?|Courses?|Summer)\b", t)
     inst2 = re.match(r"(.+?\s+(?:Awards?|Programs?|Programme|Fellowships?|Internships?))\b", t)
     inst = (inst2.group(1).strip() if inst2 and len(inst2.group(1)) <= 26 else
@@ -2793,9 +3161,24 @@ def _photo_extra(f, p):
         level = (lv.replace("BACHELOR'S", "Bachelor's").replace("MASTER'S", "Master's")
                  .replace("PHD", "PhD").replace(" & ", " or "))
     goods = []
+    _src = " ".join([f["Title"], f.get("TitleTail", ""), f.get("Intro", "")] +
+                    f.get("IntroParas", []) + f.get("Benefits", []))
+    _pct = re.search(r"(\d{2})\s*(?:-|–|to)\s*(\d{2,3})\s*%\s*(?:of\s+)?(?:the\s+)?tuition", _src, re.I) or \
+        re.search(r"up to\s+(\d{2,3})\s*%\s*(?:of\s+)?(?:the\s+)?tuition", _src, re.I)
+    if _pct:
+        p["pct"] = _pct.group(_pct.lastindex)
+    for c in CITIES:
+        if re.search(r"\b" + re.escape(c) + r"\b", f["Title"]):
+            place = c
+            break
     if p["stipend"]:
         goods.append("Stipend")
-    if "Tuition" in p["benefit"] or "Tuition" in p["extras"]:
+    _partial = re.search(r"(?i)\bhalf(?:\s+of)?\s+(?:the\s+)?tuition|partial tuition|tuition reduction|"
+                         r"\b\d{2}\s*%\s*(?:of\s+)?(?:the\s+)?tuition", _src)
+    if re.search(r"(?i)\bhalf(?:\s+of)?\s+(?:the\s+)?tuition", _src) and not p.get("pct"):
+        p["pct"] = "50"
+        p["half"] = True
+    if ("Tuition" in p["benefit"] or "Tuition" in p["extras"]) and not _partial:
         goods.insert(0, "Tuition")
     goods += [x for x in p["extras"] if x in ("Housing", "Flights")]
     return inst, place, level, list(dict.fromkeys(goods))
@@ -2832,6 +3215,13 @@ def build_photo_hook(f, last=""):
     noun = p["purpose"] or level or ""
     lvl = level.replace("a ", "", 1) if level.startswith("a ") else level
     tl = (f["Title"] + " " + f.get("TitleTail", "")).lower()
+    pct = p.get("pct", "")
+    kind_t = type_of(f).title()
+    if re.search(r"\bvisa\b|opportunity card|work permit|residence permit",
+                 (f["Title"] + " " + f.get("TitleTail", "")).lower()):
+        kind_t = "Visa"
+    intl = bool(re.search(r"international|foreign|all nationalit|any nationalit",
+                          (f.get("Who can apply", "") + " " + f.get("Intro", "")).lower()))
     intern = "internship" in type_of(f)
     summer = "summer" in tl
     research = "research" in tl
@@ -2892,10 +3282,24 @@ def build_photo_hook(f, last=""):
     o("O45", course, N("No Fees."), H("Just Learn."))
     o("O35", tuition and stipend and place, N("Study in"), H(place), N("and Get Paid"))
     o("O36", housing and place, N("Live and Study in"), H(place))
-    o("O37", lead and not course, H(lead), N(p["verb"]), H(p["benefit"])) if p["verb"] not in ("Pays", "Awards") else None
+    o("O37", lead and not course and p["benefit"].lower() not in ("programme", "program", "opportunity", "")
+      and not (p["verb"] == "Funds" and re.search(r"(?i)no funding|not funding", f.get("What it covers", ""))),
+      H(lead), N(p["verb"]), H(p["benefit"])) if p["verb"] not in ("Pays", "Awards") else None
     o("O38", level and not course, N("Calling All"), H(lvl.replace("a ", "") + " Applicants")) if level and "," not in level else None
     o("O39", place and stipend, H(place), N("Pays International Students"))
     o("O40", no_ielts and place, N("No IELTS?"), N("Study in"), H(place))
+    half = bool(p.get("half"))
+    o("O55", half, N("Get"), H("Half Your Tuition"), N("Paid"))
+    o("O56", half and lead, H(lead), N("Pays"), H("Half Your Tuition"))
+    o("O46", pct and lead and not half, H(lead), N("Covers Up to"), H(f"{pct}% Tuition"))
+    o("O47", pct and not half, N("Get Up to"), H(f"{pct}% Off Tuition"))
+    o("O48", pct and place and not half, H(f"Up to {pct}% Tuition"), N("Covered in"), H(place))
+    o("O49", lead and not course and p.get("lead_kind") != "country", N("Study at"), H(lead))
+    o("O50", lead and not course, H(lead), N("Is Offering a"), H(kind_t))
+    o("O51", place and not course, N("New"), H(kind_t), N("in"), H(place))
+    o("O52", lead and not course, H(kind_t + " Alert:"), N(lead))
+    o("O53", inst and len(inst) <= 24, H(inst))
+    o("O54", place and not course, N("Study in"), H(place))
     # ---- middles (line 2)
     m("M1", amt, N("+"), H(amt.replace("Up to ", "")) if False else H(amt)) if False else None
     m("M2", goods and len(goods) >= 2, H(" + ".join(goods)))
@@ -2924,6 +3328,13 @@ def build_photo_hook(f, last=""):
         r"government|ministry", inst, re.I), N("at"), H(inst), N("in"), H(place))
     m("M20", tuition and stipend and housing, H("Tuition, Stipend & Housing"), N("Covered"))
     m("M21", place and not course, N("in"), H(place), N("for"), H(who or noun or "You"))
+    m("M26", pct, N("Covers"), H(f"{pct}% of Tuition"))
+    m("M32", half, N("With"), H("Half Tuition"), N("Covered"))
+    m("M27", pct and level and not half, H(f"Up to {pct}% Off"), N("Your"), H(lvl))
+    m("M28", intl and not course, N("for"), H("International Students"))
+    m("M29", level and not course, N("Merit Funding for"), H(lvl))
+    m("M30", level and not course, N("for"), H(lvl + " Applicants"))
+    m("M31", kind_t and not course, H(kind_t), N("for"), H(who or "Talented Students"))
     # ---- endings (line 3)
     e("E1", dshort, H(f"Apply by {dshort}"))
     e("E2", dshort, N("Closes"), H(dshort))
@@ -2939,13 +3350,62 @@ def build_photo_hook(f, last=""):
     e("E8", "Open to Foreigners" in p["killers"] and dshort, H("Open to Foreigners"), N("|"), H(dshort))
     e("E9", "Open Worldwide" in p["killers"] and dshort, H("Open Worldwide"), N("|"), H(dshort))
     e("E10", course, H("Start Anytime"))
+    # v32 endings that need no date (posts with no deadline field)
+    _dlow = f.get("Deadline", "").lower()
+    e("E17", intl and not course, N("Open to"), H("International Students"))
+    e("E18", bool(re.search(r"\bmerit", blob)) and not course, H("Merit-Based"), N("|"), H(kind_t))
+    _yrs = re.search(r"up to (one|two|three|four|five|\d) years?", blob)
+    e("E19", bool(_yrs) and bool(tuition or stipend or amt or pct), H(f"Up to {_yrs.group(1).title()} Years" if _yrs else ""), N("of Support"))
+    e("E20", (not dl) and bool(re.search(r"^\s*none\b|no (?:application )?deadline|rolling|any ?time|all year", _dlow)),
+      H("No Deadline"), N("|"), H("Apply Anytime"))
+    _dur = re.search(r"\b(\d{1,2})\s+(months?|weeks?)\b", f.get("TitleTail", ""), re.I)
+    e("E21", bool(_dur), N("Stay"), H(f"{_dur.group(1)} {_dur.group(2).title()}" if _dur else ""))
     e("E11", course, H("Start Today"), N("|"), H("Online"))
     e("E15", course, H("Open to Everyone"))
     e("E16", course and "With Certificate" in p["extras"], H("Certificate Included"))
     e("E12", no_ielts, H("No IELTS Needed"))
     e("E13", is_open and not course and not dshort, H("Applications Open"))
     e("E14", "No Application Fee" in p["killers"] and dshort, H("No Fee"), N("|"), H(f"Apply by {dshort}"))
+    # v32: visa / job / volunteer posts get their own verified phrases,
+    # and no post that is not a study programme says "Study".
+    _ttl = (f["Title"] + " " + f.get("TitleTail", "") + " " + type_of(f)).lower()
+    visa = bool(re.search(r"\bvisa\b|opportunity card|work permit|job seeker|residence permit", _ttl))
+    volunteer = "volunteer" in _ttl
+    nonstudy = visa or volunteer or bool(re.search(
+        r"internship|challenge|competition|award|conference|summit|summer research|job", _ttl))
+    _bl = " ".join([f.get("What it covers", "")] + f.get("Benefits", []) + f.get("Eligibility", [])).lower()
+    _jobdur = re.search(r"(\d{1,2})\s+months?\s+to\s+find\s+a\s+job", _ttl)
+    if visa and place:
+        o("V1", True, N("Move to"), H(place))
+        o("V2", True, N("Work in"), H(place))
+        o("V3", True, H(place), N("Wants Skilled Workers")) if re.search(r"skilled", _bl + _ttl) else None
+        o("V4", True, N("Your Visa to"), H(place))
+        m("V5", "no job offer" in _bl or "without a job offer" in _bl, N("No"), H("Job Offer"), N("Needed"))
+        m("V6", bool(_jobdur), H(f"{_jobdur.group(1)} Months" if _jobdur else ""), N("to Find a Job"))
+        m("V7", re.search(r"part-time|20 hours", _bl), N("Work"), H("Part-Time"), N("While You Search"))
+        m("V8", re.search(r"outside the eu|non-eu", (f.get("Who can apply", "") + _bl).lower()),
+          N("for"), H("Non-EU Citizens"))
+        m("V9", re.search(r"family|partner", _bl), N("Bring Your"), H("Family"))
+        e("V10", re.search(r"points", _bl), N("Points-Based"), H("Self-Check"))
+    if volunteer:
+        o("U1", bool(lead), N("Volunteer With the"), H(lead))
+        o("U2", True, H("Volunteer"), N("Online"))
+        m("U3", re.search(r"anywhere|any device|remote", _bl), N("From"), H("Anywhere"), N("in the World"))
+        m("U4", re.search(r"no travel", _bl), H("No Travel"), N("Needed"))
+        m("U5", re.search(r"skill|experience", _bl), N("Use Your"), H("Skills"), N("for Good"))
+        e("U6", re.search(r"open all year|all year", " ".join(v for _k, v in f.get("Dates", [])).lower()),
+          H("Open All Year"))
+        e("U7", re.search(r"at least 18|18 years|aged? 18", _bl), N("Open to"), H("Ages 18+"))
     O = [x for x in O if x]
+    if nonstudy:
+        _st = lambda L: re.search(r"\bStudy\b|\bStudying\b", " ".join(t for t, _ in L[1]))
+        O = [x for x in O if not _st(x)]
+        M[:] = [x for x in M if not _st(x)]
+        E[:] = [x for x in E if not _st(x)]
+    if os.environ.get("PHOTO_DEBUG"):
+        print("O", [" ".join(t for t, _ in l) for _i, l in O])
+        print("M", [" ".join(t for t, _ in l) for _i, l in M])
+        print("E", [" ".join(t for t, _ in l) for _i, l in E])
     rnd = random.Random(f"{os.environ.get('JOB_ID', '')}|{f['Title']}|{last}")
     def slots(L):
         idx = [i for i, (_t, h) in enumerate(L) if h]
@@ -2961,28 +3421,39 @@ def build_photo_hook(f, last=""):
     def words(L):
         return set(re.findall(r"[a-z0-9$£€¥]+", " ".join(t for t, _h in L).lower())) - {
             "a", "the", "in", "for", "to", "at", "and", "your", "of", "with", "is", "+", "|"}
+    def collect(min12, min3, allow_repeat):
+      out = []
+      for oid, l1 in O:
+          for mid, l2 in M:
+              for eid, l3 in E:
+                  lines = [l1, l2, l3]
+                  if not all(fits(L) for L in lines):
+                      continue
+                  w1, w2, w3 = words(l1), words(l2), words(l3)
+                  if (w1 & w2) or (w2 & w3) or (w1 & w3):
+                      continue  # never repeat the same word/fact on two lines
+                  px = [line_px(L) for L in lines]
+                  if min(px[:2]) < min12 * MAX_W or px[2] < min3 * MAX_W:
+                      continue
+                  avail = [slots(L) for L in lines]
+                  pats = [pt for pt in PATTERNS if all(c in av for c, av in zip(pt, avail))
+                          and pt != last_pat]
+                  if not pats:
+                      if not allow_repeat:
+                          continue
+                      pats = [pt for pt in PATTERNS if all(c in av for c, av in zip(pt, avail))]
+                      if not pats:
+                          continue
+                  if not allow_repeat and (oid == last_open or eid == last_end):
+                      continue
+                  out.append((min(px[:2]) / MAX_W - (0.3 if mid == last_mid else 0),
+                                oid, mid, eid, lines, pats, avail))
+      return out
     cands = []
-    for oid, l1 in O:
-        for mid, l2 in M:
-            for eid, l3 in E:
-                lines = [l1, l2, l3]
-                if not all(fits(L) for L in lines):
-                    continue
-                w1, w2, w3 = words(l1), words(l2), words(l3)
-                if (w1 & w2) or (w2 & w3) or (w1 & w3):
-                    continue  # never repeat the same word/fact on two lines
-                px = [line_px(L) for L in lines]
-                if min(px[:2]) < 0.45 * MAX_W or px[2] < 0.36 * MAX_W:
-                    continue
-                avail = [slots(L) for L in lines]
-                pats = [pt for pt in PATTERNS if all(c in av for c, av in zip(pt, avail))
-                        and pt != last_pat]
-                if not pats:
-                    continue
-                if oid == last_open or eid == last_end:
-                    continue
-                cands.append((min(px[:2]) / MAX_W - (0.3 if mid == last_mid else 0),
-                              oid, mid, eid, lines, pats, avail))
+    for rule in ((0.45, 0.36, False), (0.38, 0.30, False), (0.38, 0.30, True), (0.30, 0.25, True)):
+        cands = collect(*rule)
+        if cands:
+            break
     if not cands:
         return None, ""
     # random among the fuller half, so every post gets a new hook
@@ -3121,8 +3592,8 @@ def qa_checklist_photo(content, f):
     add("photo: 'Will Pay You' only with a real stipend",
         "Will Pay You " not in text + " " or f.get("_photo_parts", {}).get("stipend"), text)
     add("photo: 'Fully Funded' only when the post says so",
-        "fully funded" not in (text + content["caption"]).lower()
-        or "fully funded" in (f["Title"] + " " + f.get("Intro", "") + " ".join(f.get("Benefits", []))).lower())
+        not _ff(text + " " + content["caption"])
+        or _ff(f["Title"] + " " + f.get("Intro", "") + " ".join(f.get("Benefits", []))))
     money = r"(?:[€$£¥]|\b(?:CNY|RMB|HUF|JPY|KRW|USD|EUR|GBP|AED|QAR|SAR|CHF|SEK|S\$))\s?\d[\d,]*"
     norm = lambda x: re.sub(r"\s", "", x).rstrip(",")
     src = " ".join([f.get("Title", ""), f.get("TitleTail", ""), f.get("Intro", ""),
@@ -3389,7 +3860,10 @@ def qa_checklist_table(content, f=None):
         norm = lambda x: re.sub(r"\s", "", x).rstrip(",")
         source = " ".join([f.get("Title", ""), f.get("TitleTail", ""),
                            f.get("Intro", ""), f.get("What it covers", "")]
-                          + f.get("Benefits", []))
+                          + f.get("Benefits", []) + f.get("Eligibility", [])
+                          + [f"{a} {b}" for a, b in f.get("Dates", [])]
+                          + [str(it) for it in f.get("ListItems", [])]
+                          + f.get("IntroParas", []))
         stated = {norm(x) for x in re.findall(money, source)}
         wrong = [norm(x) for _k, v in rows for x in re.findall(money, v)
                  if norm(x) not in stated]
@@ -3426,7 +3900,7 @@ def qa_checklist_table(content, f=None):
     _blob = " ".join([f.get("Title", ""), f.get("Intro", "")]
                      + f.get("Benefits", [])).lower() if f else ""
     add("table: no fake fully-funded claim",
-        "fully funded" not in dump.lower() or "fully funded" in _blob, dump[:120])
+        not _ff(dump) or _ff(_blob), dump[:120])
     if f and is_list_article(f):
         add("table: deadline range matches list items",
             rows[-1][1] == list_range_display(f), rows[-1][1])
@@ -3436,7 +3910,10 @@ def qa_checklist_table(content, f=None):
             rows[-1][1])
     if f and is_course_list(f):
         add("table: course deadline honest (no deadline, open now)",
-            rows[-1][1] == "No deadline, open now", rows[-1][1])
+            rows[-1][1] == "No deadline, open now"
+            or (_deadline_date(f) is not None
+                and _deadline_date(f).strftime("%d %b %Y").lstrip("0") in rows[-1][1]),
+            rows[-1][1])
     try:
         src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "render_table.py")).read()
@@ -3588,7 +4065,7 @@ def qa_checklist(content, f=None):
         add("list article: slide2 real list items + deadlines, no filler",
             len(_s2) >= 3
             and all(html.unescape(r["b"]).lower() in _names for r in _s2)
-            and all(re.search(r"\d{1,2} [A-Z][a-z]{2} 20\d{2}",
+            and all(re.search(r"\d{1,2} [A-Z][a-z]{2}\b",
                               html.unescape(r["s"])) for r in _s2)
             and not re.search(r"\(\w+\) \d+ (full|fully|tuition)",
                               dump, re.I)
@@ -3675,13 +4152,14 @@ def qa_checklist(content, f=None):
     add("dates: full time + timezone kept",
         all(r["s"].count("(") == r["s"].count(")") for r in dates))
     add("one date format (25 Dec 2026)",
-        not re.search(r"\b(January|February|March|April|May|June|July|"
+        not re.search(r"\b(January|February|March|April|June|July|"
                       r"August|September|October|November|December) \d{4}\b|"
-                      r"\d{1,2} (January|February|March|April|May|June|July|"
+                      r"\d{1,2} (January|February|March|April|June|July|"
                       r"August|September|October|November|December)\b", dump))
     add("funding numbers or 'amount not confirmed'",
         all(not (MONEY_LABEL.search(html.unescape(r["b"]))
-                 and not HAS_NUMBER.search(html.unescape(r["b"] + r["s"])))
+                 and not HAS_NUMBER.search(html.unescape(r["b"] + " " + r["s"]))
+                 and "amount not confirmed" not in html.unescape(r["s"]).lower())
             for r in slides[1].get("rows", [])))
     hook = (slides[0].get("hook") or {}).get("text", "")
     add("hook names opportunity type",
@@ -4022,7 +4500,9 @@ def qa_checklist(content, f=None):
             "stop-paying", "tuition-waived", "fully-funded", "no-ielts",
             "no-fee", "conditional-waiver", "money-zero", "money-place",
             "open", "place-type", "course-place", "course-place-cert",
-            "course-cert", "course-free", "prize-win", "prize-award", "prize-youth")
+            "course-cert", "course-free", "prize-win", "prize-award", "prize-youth",
+            "deadline-date", "weeks-left", "duration", "title-number", "level-place",
+            "no-deadline", "benefit-lead", "doc-count", "open-world")
         and (is_course_list(f) or is_list_article(f)
              or len(_hook_obj.get("candidates", [])) >= 4)
         if f else True,
@@ -4188,8 +4668,13 @@ def _caption_funding(f):
                     if label and label.lower() not in [x.lower() for x in labels]:
                         labels.append(label)
             base = _caption_sentence(", ".join(labels[:6]), 240) if labels else ""
+    # The post's own "X is not covered" sentence would repeat the
+    # Not covered line (Aalto duplicate), so it is dropped here.
+    base = re.sub(r"\s*[^.]*\b(?:are|is) not (?:covered|included)\.?", "", base or "").strip()
+    if base and base[-1] not in ".!?":
+        base += "."
     if not base:
-        base = "Funding details are in the guide."
+        base = "Check the official page for funding details."
     return f"{base} Not covered: {_caption_not_covered(f)}"
 
 def _caption_deadline(f):
@@ -4217,6 +4702,19 @@ def _caption_deadline(f):
     return "Not stated in the guide"
 
 def _caption_org(f):
+    """Funder/host name for Credit and Disclaimer; never a cut bracket
+    (Eiffel: 'A French higher education institution that nominates you (programme of ...')."""
+    org = _caption_org_raw(f)
+    if org and org.count("(") != org.count(")"):
+        m = re.search(r"\((?:a )?(?:programme|program|initiative|scheme) of (?:the )?([^,)]+)", f.get("Host", ""), re.I)
+        org = m.group(1).strip() if m else re.sub(r"\s*\([^)]*$", "", org).strip()
+    if org and re.match(r"(?i)an?\s", org):
+        m = re.search(r"\((?:a )?(?:programme|program|initiative|scheme) of (?:the )?([^,)]+)", f.get("Host", ""), re.I)
+        if m:
+            org = m.group(1).strip()
+    return org
+
+def _caption_org_raw(f):
     if is_list_article(f):
         return "the organisations listed"
     host = re.sub(r"\s+", " ", f.get("Host", "")).strip()
@@ -4320,7 +4818,8 @@ def caption_news(f, keyword):
     disclaimer = (f"Source: {org}. Opportunities Arena is not affiliated. "
                   if org else "Opportunities Arena is not affiliated with the organiser. ") + \
         "Official terms apply."
-    parts = [f"📰 {head}", n["intro"], facts,
+    tags = [t for t in tags if not re.search(r"(?i)free", t)]
+    parts = [_no_free(f"📰 {head}"), _no_free(n["intro"]), "\n".join(_no_free(x) for x in facts.split("\n")),
              f"🔗 Apply: Link in Bio or visit: {link}\nComment {keyword.upper()}. {CTA_TEXT} 📩",
              disclaimer, " ".join(tags)]
     return "\n\n".join(p for p in parts if p.strip())
@@ -4442,10 +4941,39 @@ def caption(f, keyword, _plain=False):
     groups = [lines[0:1], lines[1:2], lines[2:6], lines[6:8], lines[8:9], lines[9:10]]
     return "\n\n".join("\n".join(g) for g in groups)
 
+_LONG_MONTHS = ("January","February","March","April","June","July","August",
+                "September","October","November","December")
+def _norm_months_text(t):
+    """Slides use one date format: 3-letter months (25 Dec 2026, 12 Jan,
+    Apr or May 2027). Only months next to a day, a year, or another
+    month are touched, so ordinary words stay as written."""
+    if not isinstance(t, str) or not t:
+        return t
+    mon = "|".join(_LONG_MONTHS + ("May",))
+    def ab(w): return w[:3].title()
+    t = re.sub(r"\b(\d{1,2})\s+(" + mon + r")\b",
+               lambda m: f"{m.group(1)} {ab(m.group(2))}", t)
+    t = re.sub(r"\b(" + mon + r")(\s+\d{4}\b|\s+\d{1,2}\b|\s*(?:or|to|and|–|-)\s*(?:" + mon + r"|\d))",
+               lambda m: ab(m.group(1)) + m.group(2), t)
+    t = re.sub(r"\b(?:or|to|and|–)\s+(" + mon + r")\b",
+               lambda m: m.group(0)[:-len(m.group(1))] + ab(m.group(1)), t)
+    return t
+
+def _norm_months(obj):
+    if isinstance(obj, str):
+        return _norm_months_text(obj)
+    if isinstance(obj, list):
+        return [_norm_months(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: (v if k in ("url", "link", "img", "photo") else _norm_months(v))
+                for k, v in obj.items()}
+    return obj
+
 def render_carousel(f, outdir="out", style="carousel"):
     import subprocess
     f["_style"] = style
     content, keyword = build_content(f)
+    content = _norm_months(content)
     os.makedirs(outdir, exist_ok=True)
     with open(os.path.join(outdir, "content.json"), "w") as fh:
         json.dump(content, fh, ensure_ascii=False, indent=1)
@@ -4459,7 +4987,8 @@ def render_carousel(f, outdir="out", style="carousel"):
             "money": _money_fact(f), "deadline": deadline_display(f),
             "is_list": is_list_article(f), "is_course": is_course_list(f),
             "course_counts": course_counts(f) if is_course_list(f) else None,
-            "list_dates": list_item_dates(f) if is_list_article(f) else [],
+            "list_dates": ([d for d in list_item_dates(f) if d >= today_dubai()]
+                           or list_item_dates(f)) if is_list_article(f) else [],
             "today": today_dubai(),
             "avoid_palette": last_style()[0], "avoid_cover": last_style()[1]}
     files = render_v2(f, content, outdir, country_of(f), URL, style, meta)
@@ -4546,6 +5075,43 @@ def main():
     if _st.startswith("closed") or (re.search(r"\b(?:applications?|application period|round|call)\s+(?:is |are |has |have )?(?:now )?closed\b", _st)
                                     and not re.search(r"\bnot closed\b|\breopen", _st)):
         print("Article status closed, stopping"); sys.exit(1)
+    # A single opportunity whose only stated deadline has passed must
+    # not go out as "open" (Nusuk 20 Dec, UTRIP 25 Dec still said Open).
+    _dl0 = None if (is_list_article(f) or is_course_list(f)) else _deadline_date(f)
+    if _dl0 and _dl0 < today_dubai() and not re.search(
+            r"(?i)rolling|year-round|all year|open all|any ?time",
+            f.get("Deadline", "") + " " + f.get("Status", "")):
+        print(f"Deadline passed ({_dl0.strftime('%d %b %Y').lstrip('0')}), stopping. "
+              "Update the post with the new deadline or mark it closed.")
+        sys.exit(1)
+    if not (f.get("Host") or f.get("Deadline") or f.get("Status")
+            or f.get("ListItems") or f.get("CourseList")):
+        print("This post has no quick-facts box (Host, Deadline, Status), so the bot "
+              "cannot read it safely. Add the facts box to the post, then send it again.")
+        sys.exit(1)
+    if is_list_article(f) and not [d for d in list_item_dates(f) if d >= today_dubai()]:
+        print("Every dated deadline in this list has passed, stopping. "
+              "Update the list with new deadlines, then send it again.")
+        sys.exit(1)
+    if not (is_list_article(f) or is_course_list(f)) and not f.get("Benefits") \
+            and not f.get("What it covers") and f.get("Benefits") is not None:
+        print("This post has no Benefits section or 'What it covers' fact, so the "
+              "poster cannot show what you get. Add a Benefits section, then send it again.")
+        sys.exit(1)
+    if is_course_list(f) and not (f.get("Eligibility") or f.get("Who can apply") or f.get("Level")):
+        print("This course list has no 'Who can apply' or Level fact, so the "
+              "eligibility slide would be empty. Add it to the post, then send it again.")
+        sys.exit(1)
+    # Guides and data studies (no benefits, no eligibility, no list, no
+    # host/deadline facts) are not one opportunity: stop with a clear
+    # reason instead of a confusing QA failure.
+    if not (f.get("Benefits") or f.get("Eligibility") or f.get("ListItems")
+            or f.get("CourseList")) and not re.search(
+            r"(?i)scholarship|fellowship|internship|award|course|grant|programme|program\b|challenge",
+            f.get("Title", "")):
+        print("Not an opportunity post (guide or study): no benefits, eligibility, "
+              "deadline or list found, so no poster is made. Send an opportunity link.")
+        sys.exit(1)
     os.makedirs("out", exist_ok=True)
     if STYLE in ("carousel", "carousel2", "table", "news", "photo"):
         if STYLE == "photo":

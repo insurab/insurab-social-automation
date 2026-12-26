@@ -121,7 +121,7 @@ def render_news_poster(f, content, outdir):
   <div class="sec"><h2>Overview:</h2><i></i></div>
   <ul class="ov">{ov}</ul>
   <div class="dl">Deadline: {esc(n['deadline'])}</div>
-  <div class="sec"><h2>Benefits:</h2><i></i></div>
+  <div class="sec"><h2>{esc(n.get("bn_title") or "Benefits")}:</h2><i></i></div>
   <ul class="bn">{bn}</ul>
   <div class="sec"><h2>How to Apply:</h2><i></i></div>
   <div class="how">{esc(n['how'])}</div>

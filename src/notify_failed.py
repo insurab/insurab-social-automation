@@ -8,7 +8,14 @@ if os.path.exists("run.log"):
     log = open("run.log", encoding="utf-8", errors="replace").read()
 
 fails = re.findall(r"\[FAIL\][^\n]*", log)
-if fails:
+# Deliberate stops (closed post, deadline passed, guide, missing facts)
+# are not crashes: say plainly why no poster was made.
+stops = re.findall(r"^(?:Article status closed, stopping|Deadline passed \(.*|This post has no .*|"
+                   r"This course list has no .*|Not an opportunity post .*|"
+                   r"Every dated deadline in this list has passed.*)$", log, re.M)
+if stops:
+    reason = "Stopped on purpose, no poster made:\n" + stops[0][:400]
+elif fails:
     reason = "Quality check stopped it:\n" + "\n".join(
         "- " + f.replace("[FAIL]", "").strip()[:300] for f in fails[:6])
 elif log.strip():
