@@ -16,6 +16,20 @@ const STYLES = {
 };
 const SLOT_UTC_HOURS = [5, 8, 11, 14, 17];
 
+// Who may use the bot: the main chat (TELEGRAM_CHAT_ID) plus the optional
+// secret ALLOWED_CHAT_IDS: numbers and/or @usernames, comma separated.
+// Usernames count only in a private chat with the bot. Everyone else is
+// ignored, so strangers can never create or approve posts.
+export function isAllowed(env, chat, from) {
+  if (!chat) return false;
+  if (String(chat.id) === String(env.TELEGRAM_CHAT_ID)) return true;
+  const list = String(env.ALLOWED_CHAT_IDS || "").split(/[\s,]+/).filter(Boolean)
+    .map((x) => x.toLowerCase().replace(/^@/, "@"));
+  if (list.includes(String(chat.id))) return true;
+  const un = String((from && from.username) || "").toLowerCase();
+  return chat.type === "private" && !!un && (list.includes("@" + un) || list.includes(un));
+}
+
 // Parse a Telegram message forgivingly: the style command and the Insurab
 // URL may appear anywhere, in any order, and the style may be repeated
 // (e.g. "/carousel /carousel2 URL" from tapping a command suggestion then
@@ -146,11 +160,12 @@ export default {
       if (!job) return new Response("no job", { status: 404 });
       job.status = "preview"; job.image_urls = image_urls; job.caption = caption;
       await env.QUEUE.put(`job:${job_id}`, JSON.stringify(job));
-      const sent = await sendPost(env, env.TELEGRAM_CHAT_ID, image_urls, caption);
+      const chatTo = job.chat || env.TELEGRAM_CHAT_ID;  // back to whoever asked
+      const sent = await sendPost(env, chatTo, image_urls, caption);
       if (!sent.ok) {
         // Never show Yes/Skip for a preview Khalid could not see.
         await env.QUEUE.delete(`job:${job_id}`);
-        await tg(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID,
+        await tg(env, "sendMessage", { chat_id: chatTo,
           text: `Preview failed. ${sent.error}. Nothing was queued. Caption length ${String(caption || "").length}, slides ${image_urls.length}.` });
         return new Response(`TELEGRAM PREVIEW FAILED: ${sent.error} (caption ${String(caption || "").length} chars, ${image_urls.length} slides)`, { status: 502 });
       }
@@ -158,7 +173,7 @@ export default {
       if (hook) await env.QUEUE.put("last_hook", String(hook).slice(0, 40));
       await env.QUEUE.delete(`photo:${job_id}`);
       await tg(env, "sendMessage", {
-        chat_id: env.TELEGRAM_CHAT_ID,
+        chat_id: chatTo,
         text: (note ? String(note).slice(0, 1500) + "\n\n" : "") + "Queue this post?",
         link_preview_options: { is_disabled: true },
         reply_markup: { inline_keyboard: [[
@@ -199,7 +214,7 @@ export default {
         return new Response("ignored: preview already sent");
       if (job) await env.QUEUE.delete(`job:${job_id}`);
       const text = `Preview not created. Nothing was queued.\n\n/${style || "?"} ${articleUrl || ""}\n\n${reason || "No reason given."}\n\nRun log: ${run_url || "-"}`;
-      const m = await tg(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID,
+      const m = await tg(env, "sendMessage", { chat_id: (job && job.chat) || env.TELEGRAM_CHAT_ID,
         text: text.slice(0, 4000), link_preview_options: { is_disabled: true } });
       return new Response(m && m.ok ? "ok: failure reported" : "telegram failed", { status: m && m.ok ? 200 : 502 });
     }
@@ -208,7 +223,11 @@ export default {
     const update = await req.json();
 
     if (update.callback_query) {
-      const [action, jobId] = update.callback_query.data.split(":");
+      const cq = update.callback_query;
+      const cqChat = cq.message && cq.message.chat;
+      if (!isAllowed(env, cqChat, cq.from)) return new Response("ok");
+      const replyTo = cqChat.id;
+      const [action, jobId] = cq.data.split(":");
       const job = JSON.parse(await env.QUEUE.get(`job:${jobId}`) || "null");
       if (job && action === "yes") {
         const queued = JSON.parse(await env.QUEUE.get("queue") || "[]");
@@ -216,17 +235,17 @@ export default {
         job.slot = nextSlot(new Date(Math.max(Date.now(), last.getTime()))).toISOString();
         job.status = "queued"; queued.push(job);
         await env.QUEUE.put("queue", JSON.stringify(queued));
-        await tg(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID,
+        await tg(env, "sendMessage", { chat_id: replyTo,
           text: `Queued. Posts ${new Date(job.slot).toLocaleString("en-GB", { timeZone: "Asia/Dubai" })} Dubai time. Queue size ${queued.length}.` });
       } else if (job) {
-        await tg(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID, text: "Skipped. Nothing will post." });
+        await tg(env, "sendMessage", { chat_id: replyTo, text: "Skipped. Nothing will post." });
       }
       await env.QUEUE.delete(`job:${jobId}`);
       return new Response("ok");
     }
 
     const msg = update.message;
-    if (!msg || String(msg.chat.id) !== String(env.TELEGRAM_CHAT_ID)) return new Response("ok");
+    if (!msg || !isAllowed(env, msg.chat, msg.from)) return new Response("ok");
     const text = (msg.text || msg.caption || "").trim();
     const parsed = parseCommand(text);
     if (parsed.isQueue) {
@@ -244,7 +263,8 @@ export default {
       await tg(env, "sendMessage", { chat_id: msg.chat.id, text: help });
       return new Response("ok");
     }
-    const job = { id: crypto.randomUUID(), style: parsed.style, url: parsed.url, status: "creating", created: new Date().toISOString() };
+    const job = { id: crypto.randomUUID(), style: parsed.style, url: parsed.url, status: "creating",
+                  created: new Date().toISOString(), chat: msg.chat.id };
     if (job.style === "photo") {
       // The photo must come in the same message: photo + caption "/photo URL".
       const fileId = msg.photo && msg.photo.length ? msg.photo[msg.photo.length - 1].file_id
