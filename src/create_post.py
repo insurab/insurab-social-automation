@@ -241,6 +241,9 @@ def _host_list(f):
             merged[-1] += ", " + h
         else:
             merged.append(h)
+    if not re.search(r"(?i)\b(scholarships|programs|programmes|internships|fellowships|awards|courses)\b",
+                     f.get("Title", "")):
+        return []  # singular programme: the commas are an address
     return merged if len(merged) >= 3 else []
 
 def complete_sentence(s, n=96):
@@ -3382,7 +3385,7 @@ def build_photo_hook(f, last=""):
     e("E17", intl and not course, N("Open to"), H("International Students"))
     e("E18", bool(re.search(r"\bmerit", blob)) and not course, H("Merit-Based"), N("|"), H(kind_t))
     _yrs = re.search(r"up to (one|two|three|four|five|\d) years?", blob)
-    e("E19", bool(_yrs) and bool(tuition or stipend or amt or pct), H(f"Up to {_yrs.group(1).title()} Years" if _yrs else ""), N("of Support"))
+    e("E19", bool(_yrs) and bool(tuition or stipend or amt or pct), H((f"Up to {_yrs.group(1).title()} Year" + ("" if _yrs.group(1).lower() in ("one", "1") else "s")) if _yrs else ""), N("of Support"))
     e("E20", (not dl) and bool(re.search(r"^\s*none\b|no (?:application )?deadline|rolling|any ?time|all year", _dlow)),
       H("No Deadline"), N("|"), H("Apply Anytime"))
     _dur = re.search(r"\b(\d{1,2})\s+(months?|weeks?)\b", f.get("TitleTail", ""), re.I)
@@ -3399,7 +3402,7 @@ def build_photo_hook(f, last=""):
     visa = bool(re.search(r"\bvisa\b|opportunity card|work permit|job seeker|residence permit", _ttl))
     volunteer = "volunteer" in _ttl
     nonstudy = visa or volunteer or bool(re.search(
-        r"internship|challenge|competition|award|conference|summit|summer research|job", _ttl))
+        r"internship|challenge|competition|award|conference|summit|summer|research|job", _ttl))
     _bl = " ".join([f.get("What it covers", "")] + f.get("Benefits", []) + f.get("Eligibility", [])).lower()
     _jobdur = re.search(r"(\d{1,2})\s+months?\s+to\s+find\s+a\s+job", _ttl)
     if visa and place:
@@ -3521,52 +3524,19 @@ def build_photo_hook(f, last=""):
     urgent_ok = bool(dshort) and days is not None and 0 <= days and (
         days <= 10 or rnd.random() < 0.25)
     HK = []  # (family, tid, [l1, l2, l3])
+    def _pick(line):
+        """A line may be a tuple of versions (long -> short): keep the
+        longest version that fits, so every line is a full line."""
+        alts = list(line) if isinstance(line, tuple) else [line]
+        alts = [list(a) for a in alts if a and all(t.strip() for t, _ in a)]
+        ok = [a for a in alts if fits(a)]
+        return max(ok, key=line_px) if ok else (alts[-1] if alts else [])
     def hk(fam, tid, cond, *ls):
         if cond:
-            HK.append((fam, tid, [list(l) for l in ls]))
+            HK.append((fam, tid, [_pick(l) for l in ls]))
     st = not course and not nonstudy
-    # news style ("Google is offering..." suited Khalid)
     gov = bool(re.search(r"(?i)government|stipendium|national|ministry", f["Title"] + " " + f.get("Host", "")))
-    hk("news", "n1", name and ben and not course and (not is_country or gov), [H(name), N("Is Offering")], [H(ben)], [N("for"), H(who_t or (lvl + " Students" if lvl else "Students"))])
-    hk("news", "n2", name and lvl and st, [N("Big News:"), H(name)], [N("Opens"), H(lvl), N("Awards")], [N("With"), H(ben or "Funding")])
-    hk("news", "n3", name and ben and place and not course and not is_country and is_open, [N("Now Open in"), H(place)], [H(ben)], [N("at"), H(name)])
-    hk("news", "n4", name and who_t and not course and not is_country, [H(name), N("Is Looking for")], [H(who_t)], [N("Get"), H(ben)] if ben else [N("Apply for This"), H(kind_t)])
-    # question style
-    hk("question", "q1", place and ben and st, [N("Want to Study in"), H(place + "?")], [N("Get"), H(ben)], [N("at"), H(name or place)])
-    hk("question", "q3", lvl and place and st, [N("Planning Your"), H(lvl + "?")], [N("Do It in"), H(place)], [N("With"), H(ben)] if ben else [N("at"), H(name)])
-    hk("question", "q4", name and lvl and st, [N("Is"), H(name)], [N("on Your"), H(lvl), N("List?")], [N("Apply for This"), H(kind_t)])
-    # dream style
-    hk("dream", "d1", place and lvl and st, [N("Picture Yourself in"), H(place)], [N("Doing Your"), H(lvl)], [N("With"), H(ben)] if ben else [N("at"), H(name)])
-    hk("dream", "d2", place and st, [N("Your"), H(place), N("Dream")], [N("Starts at"), H(name)] if name and not is_country else [N("Starts With This"), H(kind_t)], [H(ben)] if ben else [N("for"), H(who_t)])
-    hk("dream", "d3", lvl and name and st and "&" not in lvl and " or " not in lvl and not is_country, [N("Your"), H(lvl), N("Could Start")], [N("at"), H(name)], [N("With"), H(ben)] if ben else [N("in"), H(place)])
-    # objection killers
-    hk("objection", "x1", intl and name and not course and not is_country, [N("Not a Local?"), H("No Problem")], [H(name), N("Accepts")], [H("International Students")])
-    hk("objection", "x2", no_ielts and name, [N("Worried About"), H("IELTS?")], [H("Not Required"), N("at")], [H(name)])
-    hk("objection", "x3", tuition and not pct and name, [N("Can't Afford"), H("Tuition?")], [H(name), N("Covers It")], [N("for"), H(who_t or lvl)])
-    hk("objection", "x4", pct and name, [N("Tuition"), H("Too High?")], [N("Get"), H(ben)], [N("at"), H(name)])
-    hk("objection", "x5", (stipend or amt) and name and st, [N("Worried About"), H("Living Costs?")], [H(name), N("Pays")], [H(amt or "a Monthly Stipend")])
-    # benefit first
-    hk("benefit", "b1", ben and place and lvl and st, [N("Study"), H(lvl), N("in"), H(place)], [N("With"), H(ben)], [N("for"), H(who_t)] if who_t else [N("at"), H(name)])
-    hk("benefit", "b2", ben and name, [N("Win" if prize else "Get"), H(ben)], [N("at"), H(name)], [N("for"), H(lvl or who_t)])
-    hk("benefit", "b3", flights and housing and place, [H("Flights + Housing")], [N("Covered in"), H(place)], [N("for"), H(who_t or lvl)])
-    # who it is for
-    hk("who", "w1", who_t and name and ben, [N("Calling All"), H(who_t)], [H(name), N("Offers")], [H(ben)])
-    hk("who", "w2", lvl and place and who_t and st, [H(who_t), N("Wanted")], [N("for"), H(lvl), N("in")], [H(place)])
-    # urgent (only style that mentions the deadline)
-    hk("urgent", "u1", urgent_ok and days <= 60 and name, [N("Only"), H(f"{days} Days Left")], [N("to Apply for"), H(kind_t)], [N("at"), H(name)])
-    hk("urgent", "u2", urgent_ok and ben and name, [N("Closing Soon:"), H(name)], [N("Get"), H(ben)], [N("Apply by"), H(dshort)])
-    hk("urgent", "u3", urgent_ok and 1 < wks <= 12 and ben, [H(f"{wks} Weeks Left")], [N("to Get"), H(ben)], [N("in"), H(place)] if place else [N("from"), H(name)])
-    # courses
-    hk("course", "c1", course and subj and clead, [N("Learn"), H(subj), N("Online")], [N("With a"), H("Certificate"), N("Included")], [N("From"), H(clead)])
-    hk("course", "c2", course and subj and clead, [N("Stop Paying for"), H(subj + " Courses")], [H(clead), N("Teach It")], [H("Certificate Included"), N("at No Cost")])
-    hk("course", "c3", course and subj and clead, [H(clead), N("Are Teaching")], [H(subj), N("Online at No Cost")], [N("Start"), H("Anytime"), N("You Want")])
-    hk("course", "c4", course and subj, [N("Want to Learn"), H(subj + "?")], [N("Online, at"), H("No Cost")], [N("Plus a"), H("Certificate"), N("to Show")])
-    hk("question", "q5", name and lvl and st and not is_country, [N("Want Your"), H(lvl)], [N("at"), H(name + "?")], [N("Apply for This"), H(kind_t)])
-    hk("objection", "x6", intl and name and lvl and not course, [H("International Students")], [N("Can Apply to"), H(name)], [N("for"), H(lvl)])
-    hk("who", "w4", who_t and place and st, [N("Calling All"), H(who_t)], [N("Your"), H(kind_t), N("Awaits")], [N("in"), H(place)])
-    hk("benefit", "b4", ben and who_t and name, [N("Win" if prize else "Get"), H(ben)], [N("Open to"), H(who_t)], [N("from"), H(name)])
-    # v34: facts every post has even without money or a level (FII Rising
-    # Stars: 50 places, ages 21-35, Riyadh and Miami, 2 years, mentoring)
+    # facts every post has even without money or a level
     _elig = " ".join([f.get("Who can apply", ""), f.get("Level", "")] + f.get("Eligibility", []))
     _ag = re.search(r"(?i)\bages?\s*(\d{2})\s*(?:[–-]|to)\s*(\d{2})\b", _elig) or \
         re.search(r"(?i)between (\d{2}) and (\d{2}) years", _elig)
@@ -3583,20 +3553,126 @@ def build_photo_hook(f, last=""):
             _bl0 = lab.title()
             break
     _yr = re.search(r"(?i)\b(two|three|four|2|3|4)[- ]year\b", f["Title"] + " " + f.get("Intro", "") + " " + f.get("What it covers", ""))
-    yrs = f"{ {'two':'2','three':'3','four':'4'}.get(_yr.group(1).lower(), _yr.group(1)) } Years".strip() if _yr else ""
+    yrs = ({"two": "2", "three": "3", "four": "4"}.get(_yr.group(1).lower(), _yr.group(1)) + "-Year") if _yr else ""
     world = bool(re.search(r"(?i)no nationality limit|from around the world|any country|all nationalities|any nationality|worldwide", _elig + " " + f.get("Intro", "")))
     pro = bool(re.search(r"(?i)professional|career", f.get("Level", "") + " " + f.get("Who can apply", "")))
     nm = re.sub(r"\s+20\d\d\b.*$", "", html.unescape(f["Title"])).strip()
     nm = re.sub(r"(?i)\s+(program|programme)$", "", nm) if len(nm) > 18 else nm
-    hk("news", "g1", places_t and nm, [N("Only"), H(places_t)], [N("in"), H(nm)], [N("for"), H(ages or who_t or kind_t)])
-    hk("who", "g2", ages and nm, [N("Aged"), H(ages.replace("Ages ", "") + "?")], [N("Join"), H(nm)], [H(_bl0 or places_t or "Applications Open")])
-    hk("benefit", "g3", _bl0 and nm, [H(_bl0)], [N("From"), H(nm)], [N("Open to"), H(ages or who_t or "Applicants Worldwide")])
-    hk("objection", "g4", world and nm, [H("Any Nationality"), N("Can Apply")], [N("to"), H(nm)], [N("for"), H(ages)] if ages else [H(_bl0 or places_t or "Open Now")])
-    hk("dream", "g5", cities and nm, [N("Next Stop:"), H(cities)], [N("With"), H(nm)], [H(yrs + " of " + _bl0) if yrs and _bl0 else H(_bl0 or places_t or ages)])
-    hk("question", "g6", pro and nm and (ages or _bl0), [N("Ambitious"), H("Professional?")], [H(nm), N("Wants You")], [H(ages)] if ages else [H(_bl0)])
+    nmx = name if (name and not is_country) else nm
+    lvs = (lvl + " Students") if lvl and not re.search(r"(?i)student", lvl) else lvl
+    # closing lines (line 3), each a full line; the deadline only when urgent
+    C3 = []
+    if is_open:
+        C3.append([N("Applications Are"), H("Open Right Now")])
+    C3.append([N("Tap the"), H("Link in Bio"), N("to Apply")])
+    C3.append([N("Full Details and Link"), H("in Bio")])
+    if intl or world:
+        C3.append([N("Open to"), H("International Students")] if not pro else [H("Any Nationality"), N("Can Apply Now")])
+    if ages:
+        C3.append([N("If You Are"), H(ages.replace("Ages ", "Aged ")), N("Apply Now")])
+    if places_t:
+        C3.append([N("Only"), H(places_t), N("Available Worldwide" if world else "Available")])
+    if urgent_ok and dshort:
+        C3.append([N("Apply Before the"), H(dshort), N("Deadline")])
+    if urgent_ok and days is not None and 0 < days <= 60:
+        C3.append([N("Only"), H(f"{days} Days Left"), N("to Apply")])
+    def c3(i):
+        return C3[(i + rnd.randrange(len(C3))) % len(C3)] if C3 else [N("Apply for This"), H(kind_t)]
+    # ---- full 3-line hooks; each line lists versions long -> short
+    kn = "" if kind_t.lower() in nm.lower() else kind_t  # never "KTH Scholarship Scholarship"
+    lvl_s = ("Bachelor's to PhD" if re.search(r"(?i)bachelor", lvl or "") and re.search(r"(?i)phd|doctor", lvl or "")
+             else lvl)
+    lvs_s = (lvl_s + " Students") if lvl_s and "student" not in lvl_s.lower() else lvl_s
+    G2 = lambda: ([N("Get"), H(ben), N("at"), H(nmx)], [N("Get"), H(ben), N("If Selected")],
+                  [N("You Could Get"), H(ben)], [N("Get"), H(ben)])
+    hk("news", "n1", nmx and ben and not course and (not is_country or gov),
+       ([H(nmx), N("Is Offering a"), H(kind_t)], [H(nmx), N("Offers a"), H(kind_t)], [H(nmx), N("Offers a"), H("Scholarship" if "scholar" in kind_t.lower() else kind_t)]),
+       ([N("With"), H(ben), N("for"), H(lvs or who_t or "Students")], [N("With"), H(ben), N("for"), H(lvs_s or who_t or "Students")],
+        [N("With"), H(ben), N("If Selected")], [N("With"), H(ben)]), c3(1))
+    hk("news", "n2", nmx and not course and is_open and (lvs or who_t),
+       ([N("Big News From"), H(nmx)], [N("News From"), H(nmx)], [H(nmx)]),
+       ([N("Now Accepting"), H(lvs or who_t), N("Applicants")], [N("Now Accepting"), H(lvs_s or who_t)], [N("Now Accepting"), H("Applicants")]), c3(2))
+    hk("news", "n3", places_t and nm,
+       ([N("Only"), H(places_t), N("in the"), H(nm)], [N("Only"), H(places_t), N("in"), H(nm)], [N("Only"), H(places_t), N("Available")]),
+       ([N("For"), H(who_t or ("Young Professionals" if pro else "Applicants")), N("Worldwide")] if world else [N("For"), H(who_t or ages or "Applicants")],
+        [N("For"), H(who_t or ages or "Applicants")]), c3(3))
+    hk("question", "q1", place and st,
+       ([N("Want to Study in"), H(place + "?")],),
+       G2() if ben else ([N("Apply to"), H(nmx or place), N("This Year")], [N("Apply to"), H(nmx or place)]), c3(4))
+    hk("question", "q2", lvl and place and st,
+       ([N("Planning Your"), H(lvl), N("Abroad?")], [N("Planning Your"), H(lvl_s), N("Abroad?")], [N("Planning Your"), H(lvl_s + "?")]),
+       ([N("Do It in"), H(place), N("With"), H(ben)], [N("Do It in"), H(place), N("With Support")], [N("Do It in"), H(place), N("This Year")]) if ben
+       else ([N("Do It in"), H(place), N("at"), H(nmx)], [N("Do It in"), H(place), N("This Year")]), c3(5))
+    hk("question", "q3", pro and nm,
+       ([N("Are You an"), H("Ambitious Professional?")],),
+       ([H(nm), N("Wants You to Apply")], [H(nm), N("Wants You")]), c3(6))
+    hk("dream", "d1", place and lvl and st,
+       ([N("Picture Yourself Studying in"), H(place)], [N("Picture Yourself in"), H(place)]),
+       ([N("Your"), H(lvl), N("With"), H(ben)], [N("Your"), H(lvl_s), N("With"), H(ben)], [N("With"), H(ben), N("If Selected")], [N("With"), H(ben)]) if ben
+       else ([N("Your"), H(lvl), N("at"), H(nmx)], [N("Your"), H(lvl_s), N("Starts Here")]), c3(7))
+    hk("dream", "d2", cities and nm,
+       ([N("Your Next Stop:"), H(cities)], [N("Next Stop:"), H(cities)]),
+       ([N("With the"), H(nm), N(kn)], [N("With the"), H(nm)]), c3(8))
+    hk("objection", "x1", tuition and not pct and nmx and not is_country,
+       ([N("Can't Afford"), H("Tuition"), N("Abroad?")],),
+       ([H(nmx), N("Covers Your"), H("Tuition Fees")], [H(nmx), N("Covers Your"), H("Tuition")], [N("This"), H(kind_t), N("Covers It")]), c3(9))
+    hk("objection", "x2", pct and nmx,
+       ([N("Is Tuition"), H("Too Expensive"), N("for You?")], [N("Is Tuition"), H("Too Expensive?")]), G2(), c3(10))
+    hk("objection", "x3", (stipend or amt) and nmx and st,
+       ([N("Worried About"), H("Living Costs"), N("Abroad?")], [N("Worried About"), H("Living Costs?")]),
+       ([H(nmx), N("Pays You"), H(amt or "a Monthly Stipend")], [N("They Pay You"), H(amt or "a Monthly Stipend")], [N("Get"), H(amt or "a Monthly Stipend")]), c3(11))
+    hk("objection", "x4", intl and nmx and not course and not is_country,
+       ([N("Not a Local Student?"), H("No Problem")], [N("Not a Local?"), H("No Problem at All")]),
+       ([H(nmx), N("Welcomes"), H("International Students")], [H(nmx), N("Welcomes"), H("Foreigners")], [N("Foreigners Are"), H("Welcome to Apply")]), c3(12))
+    hk("objection", "x5", world and nm,
+       ([H("Any Nationality"), N("Can Apply for")],),
+       ([N("the"), H(nm), N(kn)], [N("the"), H(nm)], [H(nmx), N("This Year")]), c3(13))
+    hk("benefit", "b1", ben and place and st,
+       ([N("Study"), H(lvl), N("in"), H(place)], [N("Study"), H(lvl_s), N("in"), H(place)], [N("Go Study in"), H(place), N("This Year")], [N("Study in"), H(place)]),
+       ([N("With"), H(ben), N("at"), H(nmx)], [N("With"), H(ben), N("Included")], [N("With"), H(ben), N("If Selected")], [N("With"), H(ben)]), c3(14))
+    hk("benefit", "b2", _bl0 and nm and not re.search(r"(?i)basis|access|eligib|merit|length|duration|validity|time|period|who|how", _bl0),
+       ([H(_bl0), N("and More From")],),
+       ([N("the"), H(nm), N(f"({yrs})")] if yrs else [N("the"), H(nm), N(kn)], [N("the"), H(nm)]), c3(15))
+    hk("benefit", "b3", ben and nmx and (lvs or who_t),
+       ([N("Get"), H(ben), N("This Year")], [N("Get"), H(ben)]),
+       ([N("at"), H(nmx), N("for"), H(lvs or who_t)], [N("at"), H(nmx), N("for"), H(lvs_s or who_t)], [N("at"), H(nmx)]), c3(16))
+    hk("who", "w1", (who_t or lvs) and nmx and ben,
+       ([N("Calling All"), H(who_t or lvs)], [N("Calling All"), H(lvs_s or who_t)]),
+       ([H(nmx), N("Offers"), H(ben)], [N("Get"), H(ben), N("If Selected")], [N("Get"), H(ben)]), c3(17))
+    hk("who", "w2", lvs and place and st,
+       ([H(lvs), N("Wanted in"), H(place)], [H(lvs_s), N("Wanted in"), H(place)], [N("Students Wanted in"), H(place)]),
+       ([N("For a"), H(kind_t), N("at"), H(nmx)], [N("Apply for This"), H(kind_t), N("Today")]) if nmx and not is_country
+       else ([N("Apply for This"), H(kind_t), N("Today")],), c3(18))
+    hk("urgent", "u1", urgent_ok and days is not None and 0 < days <= 60 and nmx,
+       ([N("Only"), H(f"{days} Days Left"), N("to Apply")],),
+       ([N("for the"), H(nmx), N(kind_t)], [N("for the"), H(nmx)]),
+       ([N("Get"), H(ben), N("If Selected")], [N("Get"), H(ben)]) if ben else ([N("Applications Close"), H(dshort)],))
+    hk("urgent", "u2", urgent_ok and ben and nmx and dshort,
+       ([N("Closing Soon:"), H(nmx), N(kind_t)], [N("Closing Soon:"), H(nmx)]),
+       ([N("Get"), H(ben), N("If Selected")], [N("Get"), H(ben)]),
+       ([N("Apply Before the"), H(dshort), N("Deadline")],))
+    cert = "certific" in (tl + " " + " ".join(f.get("Benefits", []))).lower()
+    if clead and (clead.lower() in COUNTRY_THEME or clead in CITIES):
+        clead = ""  # "Dubai Teach It" -> a place is not a teacher
+    hk("course", "c1", course and subj and cert,
+       ([N("Learn"), H(subj), N("Online From Home")], [N("Learn"), H(subj), N("Online")]),
+       ([N("With a"), H("Certificate"), N("at No Cost")], [H("Certificate Included"), N("at No Cost")]),
+       ([N("Courses From"), H(clead)], [N("Start"), H("Anytime You Want")]) if clead else ([N("Start"), H("Anytime You Want")],))
+    hk("course", "c2", course and subj and clead and cert,
+       ([N("Stop Paying for"), H(subj + " Courses")], [N("Stop Paying for"), H(subj)]),
+       ([H(clead), N("Teach It Online")], [H(clead), N("Teach It")]),
+       ([H("Certificate Included"), N("at No Cost")],))
+    hk("course", "c3", course and subj and cert,
+       ([N("Want to Learn"), H(subj), N("This Year?")], [N("Want to Learn"), H(subj + "?")]),
+       ([N("Start Online at"), H("No Cost"), N("Today")], [N("Start Online at"), H("No Cost")]),
+       ([N("And Get a"), H("Certificate"), N("When Done")], [N("And Get a"), H("Certificate")]))
+    hk("course", "c4", course and subj and cert,
+       ([N("Beginner?"), H(subj), N("Is Easier Than")], ),
+       ([N("You Think:"), H("Learn It Online")],),
+       ([N("At"), H("No Cost"), N("With a Certificate")], [N("At"), H("No Cost")]))
     HK = [h for h in HK if all(L and any(hh for _t, hh in L) for L in h[2])
           and all(t.strip() and t.strip() not in ("?", "for", "of") for L in h[2] for t, _ in L)]
-    if is_list_article(f) or _host_list(f):
+    if is_list_article(f) or (_host_list(f) and not course):
         HK = []  # lists / several universities: no single institution to name
     if is_country and not gov:
         # "Australia Offers / Accepts" is wrong when a university, not the
@@ -3620,7 +3696,8 @@ def build_photo_hook(f, last=""):
         if not all(fits(L) for L in lines):
             return None
         px = [line_px(L) for L in lines]
-        if min(px) < (0.36 if strict else 0.26) * MAX_W:
+        # Khalid: all 3 lines must be full lines, never short ones
+        if min(px) < (0.68 if strict else 0.58) * MAX_W:
             return None
         w = [words(L) for L in lines]
         if (w[0] & w[1]) or (w[1] & w[2]) or (w[0] & w[2]):
@@ -3653,7 +3730,7 @@ def build_photo_hook(f, last=""):
         if _nd:
             E[:] = _nd
     cands = []
-    for rule in ((0.45, 0.36, False), (0.38, 0.30, False), (0.38, 0.30, True), (0.30, 0.25, True)):
+    for rule in ((0.68, 0.62, False), (0.6, 0.55, False), (0.6, 0.55, True), (0.5, 0.45, True), (0.38, 0.3, True)):
         cands = collect(*rule)
         if cands:
             break
