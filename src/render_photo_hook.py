@@ -4,8 +4,8 @@
 Khalid's spec (26 Dec 2026) + 5 reference posters: his photo scaled
 to 1080 wide, subject in the upper two-thirds; dark gradient from
 y~780 to 88% black ~240px lower (photo still faintly visible, never a
-solid block); OA full logo in a white 180px circle centred at
-y=170; 3-line news hook, Poppins Bold 44, white with soft shadow,
+solid block); OA symbol in a white 140px circle centred at
+y=160; 3-line news hook, Poppins Bold 44, white with soft shadow,
 exactly one yellow (249,201,5) box per line (56px tall, 9px side
 padding, black text), first box top y=960, line pitch 72; yellow
 "Apply Now" button (Poppins Bold 33, 50px tall) 36px below the last
@@ -77,15 +77,16 @@ def gradient(im, start=740, length=240, peak=0.88):
 
 def draw_logo(im):
     d = ImageDraw.Draw(im)
-    # Opportunities Arena full logo (symbol + wordmark) in a white circle
-    cx, cy, D = W // 2, 170, 180
+    # Opportunities Arena full logo in a white circle with a clear shadow
+    from PIL import ImageFilter
+    cx, cy, D = W // 2, 160, 125
     badge = Image.open(os.path.join(ASSETS, "oa-badge.png")).convert("RGBA")
     badge = badge.resize((D, D), Image.LANCZOS)
-    sh = Image.new("RGBA", (D + 40, D + 40), (0, 0, 0, 0))
-    ImageDraw.Draw(sh).ellipse((20, 24, D + 20, D + 24), fill=(0, 0, 0, 70))
-    from PIL import ImageFilter
-    sh = sh.filter(ImageFilter.GaussianBlur(8))
-    im.paste(sh, (cx - D // 2 - 20, cy - D // 2 - 20), sh)
+    P = 40
+    sh = Image.new("RGBA", (D + 2 * P, D + 2 * P), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).ellipse((P - 4, P + 6, P + D + 4, P + D + 12), fill=(0, 0, 0, 190))
+    sh = sh.filter(ImageFilter.GaussianBlur(12))
+    im.paste(sh, (cx - D // 2 - P, cy - D // 2 - P), sh)
     im.paste(badge, (cx - D // 2, cy - D // 2), badge)
 
 
