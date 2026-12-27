@@ -230,6 +230,11 @@ def _host_list(f):
     # "with the Skoll Centre", "part of ...": notes, not more universities;
     # "School X, University of Y" is one place
     parts = [h for h in parts if h[:1].isupper() and not re.match(r"(?i)(with|part of|in|at)\b", h)]
+    # a city or country after the host ("FII Institute, Riyadh, Saudi
+    # Arabia") is a location, not another university
+    _loc = set(COUNTRY_THEME) | {c.lower() for c in globals().get("CITIES", [])}
+    parts = [h for h in parts if h.lower() not in _loc and not re.fullmatch(
+        r"(?i)(saudi arabia|united (states|kingdom|arab emirates)|uae|usa|uk|south korea|new zealand|hong kong)", h)]
     merged = []
     for h in parts:
         if merged and re.match(r"(?i)university of", h) and re.search(r"(?i)school|college|faculty|institute", merged[-1]):
@@ -3355,7 +3360,8 @@ def build_photo_hook(f, last=""):
     m("M28", intl and not course, N("for"), H("International Students"))
     m("M29", level and not course, N("Merit Funding for"), H(lvl))
     m("M30", level and not course, N("for"), H(lvl + " Applicants"))
-    m("M31", kind_t and not course, H(kind_t), N("for"), H(who or "Talented Students"))
+    m("M31", kind_t and not course and (who or not re.search(r"(?i)professional|career|experience", f.get("Level", "") + f.get("Who can apply", ""))),
+      H(kind_t), N("for"), H(who or "Talented Students"))
     # ---- endings (line 3)
     e("E1", dshort, H(f"Apply by {dshort}"))
     e("E2", dshort, N("Closes"), H(dshort))
@@ -3559,7 +3565,37 @@ def build_photo_hook(f, last=""):
     hk("objection", "x6", intl and name and lvl and not course, [H("International Students")], [N("Can Apply to"), H(name)], [N("for"), H(lvl)])
     hk("who", "w4", who_t and place and st, [N("Calling All"), H(who_t)], [N("Your"), H(kind_t), N("Awaits")], [N("in"), H(place)])
     hk("benefit", "b4", ben and who_t and name, [N("Win" if prize else "Get"), H(ben)], [N("Open to"), H(who_t)], [N("from"), H(name)])
-    HK = [h for h in HK if all(L and any(hh for _t, hh in L) for L in h[2])]
+    # v34: facts every post has even without money or a level (FII Rising
+    # Stars: 50 places, ages 21-35, Riyadh and Miami, 2 years, mentoring)
+    _elig = " ".join([f.get("Who can apply", ""), f.get("Level", "")] + f.get("Eligibility", []))
+    _ag = re.search(r"(?i)\bages?\s*(\d{2})\s*(?:[–-]|to)\s*(\d{2})\b", _elig) or \
+        re.search(r"(?i)between (\d{2}) and (\d{2}) years", _elig)
+    ages = f"Ages {_ag.group(1)}–{_ag.group(2)}" if _ag else ""
+    _tt2 = html.unescape(f.get("TitleTail", ""))
+    _pl = re.search(r"(?i)\b(\d{1,4})\s+(places|seats|spots|fellows|winners|awards)\b", _tt2 + " " + f.get("What it covers", ""))
+    places_t = f"{_pl.group(1)} {_pl.group(2).title()}" if _pl else ""
+    _ct = re.search(r"(?i)(?:places|seats|spots)?,?\s*(?:in\s+)?([A-Z][a-z]+(?:\s+(?:and|&)\s+[A-Z][a-z]+)+)\s*$", _tt2)
+    cities = _ct.group(1) if _ct else ""
+    _bl0 = ""
+    for b in f.get("Benefits", []):
+        lab = html.unescape(b.partition(":")[0]).strip()
+        if ":" in b and 1 <= len(lab.split()) <= 3 and len(lab) <= 22 and not re.search(r"(?i)note|tip|not covered", lab):
+            _bl0 = lab.title()
+            break
+    _yr = re.search(r"(?i)\b(two|three|four|2|3|4)[- ]year\b", f["Title"] + " " + f.get("Intro", "") + " " + f.get("What it covers", ""))
+    yrs = f"{ {'two':'2','three':'3','four':'4'}.get(_yr.group(1).lower(), _yr.group(1)) } Years".strip() if _yr else ""
+    world = bool(re.search(r"(?i)no nationality limit|from around the world|any country|all nationalities|any nationality|worldwide", _elig + " " + f.get("Intro", "")))
+    pro = bool(re.search(r"(?i)professional|career", f.get("Level", "") + " " + f.get("Who can apply", "")))
+    nm = re.sub(r"\s+20\d\d\b.*$", "", html.unescape(f["Title"])).strip()
+    nm = re.sub(r"(?i)\s+(program|programme)$", "", nm) if len(nm) > 18 else nm
+    hk("news", "g1", places_t and nm, [N("Only"), H(places_t)], [N("in"), H(nm)], [N("for"), H(ages or who_t or kind_t)])
+    hk("who", "g2", ages and nm, [N("Aged"), H(ages.replace("Ages ", "") + "?")], [N("Join"), H(nm)], [H(_bl0 or places_t or "Applications Open")])
+    hk("benefit", "g3", _bl0 and nm, [H(_bl0)], [N("From"), H(nm)], [N("Open to"), H(ages or who_t or "Applicants Worldwide")])
+    hk("objection", "g4", world and nm, [H("Any Nationality"), N("Can Apply")], [N("to"), H(nm)], [N("for"), H(ages)] if ages else [H(_bl0 or places_t or "Open Now")])
+    hk("dream", "g5", cities and nm, [N("Next Stop:"), H(cities)], [N("With"), H(nm)], [H(yrs + " of " + _bl0) if yrs and _bl0 else H(_bl0 or places_t or ages)])
+    hk("question", "g6", pro and nm and (ages or _bl0), [N("Ambitious"), H("Professional?")], [H(nm), N("Wants You")], [H(ages)] if ages else [H(_bl0)])
+    HK = [h for h in HK if all(L and any(hh for _t, hh in L) for L in h[2])
+          and all(t.strip() and t.strip() not in ("?", "for", "of") for L in h[2] for t, _ in L)]
     if is_list_article(f) or _host_list(f):
         HK = []  # lists / several universities: no single institution to name
     if is_country and not gov:
@@ -3622,6 +3658,21 @@ def build_photo_hook(f, last=""):
         if cands:
             break
     if not cands:
+        # last resort, never fail: name / one fact / status, verified only
+        _nm = re.sub(r"\s+20\d\d\b.*$", "", html.unescape(f["Title"])).strip()
+        _w = _nm.split()
+        while len(_w) > 2 and not fits([("x", False), (" ".join(_w), True)]):
+            _w = _w[:-1]
+        _fact = (ben if 'ben' in dir() and ben else "") or (p["benefit"] if p["verb"] in ("Pays", "Awards") else "") \
+            or (who_t if 'who_t' in dir() and who_t else "") or kind_t
+        _end = [N("Apply by"), H(dshort)] if dshort and urgent_ok else [H("Applications Open")] if is_open else [H(kind_t)]
+        lines = [[N("New:"), H(" ".join(_w))], [H(_fact)] if _fact != kind_t else [N("A"), H(kind_t)], _end]
+        if all(fits(L) for L in lines):
+            avail = [slots(L) for L in lines]
+            pat = "".join(sorted(a)[0] for a in avail)
+            final = [[(t, i == a[c]) for i, (t, _h) in enumerate(L)] for L, c, a in zip(lines, pat, avail)]
+            print("photo hook: last-resort hook (few facts in this post)")
+            return final, f"{pat}:last:r1"
         return None, ""
     # random among the fuller half, so every post gets a new hook
     cands.sort(key=lambda c: -c[0])
