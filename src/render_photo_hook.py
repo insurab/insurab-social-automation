@@ -78,14 +78,10 @@ def gradient(im, start=740, length=240, peak=0.88):
 def draw_logo(im):
     d = ImageDraw.Draw(im)
     # Rashid picked option A: full OA logo (symbol + wordmark) in a
-    # white 116px circle at y=160 with a soft shadow (Qatar reference size).
+    # white 116px circle at y=160, no shadow (Qatar reference size).
     from PIL import ImageFilter
     cx, cy, D = W // 2, 160, 116
-    P = 30
-    sh = Image.new("RGBA", (D + 2 * P, D + 2 * P), (0, 0, 0, 0))
-    ImageDraw.Draw(sh).ellipse((P, P + 5, P + D, P + D + 5), fill=(0, 0, 0, 130))
-    sh = sh.filter(ImageFilter.GaussianBlur(8))
-    im.paste(sh, (cx - D // 2 - P, cy - D // 2 - P), sh)
+    # no shadow (Rashid: remove the dark shade behind the circle)
     badge = Image.open(os.path.join(ASSETS, "oa-badge.png")).convert("RGBA")
     badge = badge.resize((D, D), Image.LANCZOS)
     im.paste(badge, (cx - D // 2, cy - D // 2), badge)
