@@ -219,6 +219,25 @@ def _ff(text):
     t = re.sub(r"https?://\S+", " ", text or "")
     return bool(re.search(r"(?i)fully funded", _FF_NEG.sub(" ", t)))
 
+def _host_list(f):
+    """Universities named in Host, only when it is a real list of 3+
+    (commas). 'Skoll Foundation and Saïd Business School, University of
+    Oxford' is one programme, not three universities."""
+    host = re.sub(r"\s*\([^)]*\)", "", f.get("Host", ""))
+    if host.count(",") < 2:
+        return []
+    parts = [h.strip() for h in re.split(r",|\band\b", host) if h.strip()]
+    # "with the Skoll Centre", "part of ...": notes, not more universities;
+    # "School X, University of Y" is one place
+    parts = [h for h in parts if h[:1].isupper() and not re.match(r"(?i)(with|part of|in|at)\b", h)]
+    merged = []
+    for h in parts:
+        if merged and re.match(r"(?i)university of", h) and re.search(r"(?i)school|college|faculty|institute", merged[-1]):
+            merged[-1] += ", " + h
+        else:
+            merged.append(h)
+    return merged if len(merged) >= 3 else []
+
 def complete_sentence(s, n=96):
     """First WHOLE sentence that fits; never truncate mid-sentence.
     Returns '' if no complete sentence fits (caller drops the line)."""
@@ -1729,8 +1748,7 @@ def build_content(f):
             # v32: posts with no benefit list (multi-university lists)
             # use their own quick facts, never filler.
             seen = {html.unescape(r["b"]).lower() for r in rows}
-            _hosts = [h.strip() for h in re.split(r",|\band\b", re.sub(r"\s*\([^)]*\)", "", f.get("Host", "")))
-                      if h.strip()]
+            _hosts = _host_list(f)
             _tc = re.fullmatch(r"\s*(\d{1,3})\s+(awards|scholarships|programs|programmes|grants)\s*",
                                html.unescape(f.get("TitleTail", "")), re.I)
             _have_s = {html.unescape(r["s"]).lower().rstrip(".") for r in rows}
@@ -2727,8 +2745,7 @@ def build_news_content(f):
     # Overview needs 4 rows; Benefits needs 3. When the post lists fewer
     # real benefits (lists, guides, app challenges), the section becomes
     # "Key Points" so nothing is called a benefit when it is not.
-    _hosts0 = [h.strip() for h in re.split(r",|\band\b", re.sub(r"\s*\([^)]*\)", "", f.get("Host", "")))
-               if h.strip()]
+    _hosts0 = _host_list(f)
     if len(_hosts0) >= 3 and not is_course_list(f):
         # several universities in several countries: one "Host Country"
         # or one "Host" would be wrong (Nursing list read "Australia")
@@ -2805,7 +2822,7 @@ def build_news_content(f):
         _who = re.split(r"\s+(?:with|who|from|that)\s+|[.;,]", f.get("Who can apply", ""))[0].strip()
         if _who and 3 <= len(_who.split()) and len(_who) <= 40 and len(benefits) < 4:
             ben(f"Open to {_who[:1].lower() + _who[1:]}")
-        _hosts = [h.strip() for h in re.split(r",|\band\b", re.sub(r"\s*\([^)]*\)", "", f.get("Host", ""))) if h.strip()]
+        _hosts = _host_list(f)
         if len(_hosts) >= 3 and len(benefits) < 3 and "Universities" not in {r[0] for r in overview}:
             ben(f"{len(_hosts)} universities: {_hosts[0]}, {_hosts[1]} and more")
         for b in f.get("Eligibility", []):
@@ -3211,6 +3228,10 @@ def build_photo_hook(f, last=""):
     dl = _deadline_date(f)
     varies = bool(re.search(r"varies|example|rolling|channel", _caption_deadline(f), re.I))
     dshort = f"{dl.day} {dl.strftime('%b')}" if dl and not varies else ""
+    if re.match(r"(?i)\s*(tied to|varies|depends|set by|each)\b", f.get("Deadline", "")):
+        dshort = ""  # one channel's date is not the deadline (Nursing: ECU only)
+    if _host_list(f):
+        place = ""  # several universities in several countries
     is_open = f.get("Status", "").lower().startswith("open") or (days is not None and days >= 0)
     noun = p["purpose"] or level or ""
     lvl = level.replace("a ", "", 1) if level.startswith("a ") else level
@@ -3449,6 +3470,152 @@ def build_photo_hook(f, last=""):
                   out.append((min(px[:2]) / MAX_W - (0.3 if mid == last_mid else 0),
                                 oid, mid, eid, lines, pats, avail))
       return out
+    # ---- v33: whole 3-line hooks in styles (Khalid 27 Dec: "every post a
+    # new hook and a new style; not the deadline every time"). Each template
+    # is one coherent sentence set; facts gate every phrase. The deadline
+    # appears only in the "urgent" style, which is used when the deadline
+    # is near (<= 45 days) or about 1 post in 5. The style of the last
+    # /photo post is never repeated.
+    _fams = {"news", "question", "dream", "objection", "benefit", "who", "urgent", "course"}
+    last_fams = {x for x in (lp[1], lp[3]) if x in _fams}
+    if pct and p.get("half"):
+        ben = "Half Your Tuition"
+    elif pct:
+        ben = f"Up to {pct}% Off Tuition"
+    elif tuition and (stipend or amt):
+        ben = "Tuition + Stipend"
+    elif amt:
+        ben = amt
+    elif tuition:
+        ben = "Tuition Covered"
+    elif stipend:
+        ben = "a Monthly Stipend"
+    elif flights and housing:
+        ben = "Flights + Housing"
+    elif prize:
+        ben = prize
+    else:
+        ben = ""
+    who_t = who or ("International Students" if intl else "")
+    if who_t and not re.search(r"(?i)student|grad|leader|people|youth|professional|learner|women|"
+                               r"citizen|researcher|scientist|beginner|ages|nationals|engineer", who_t):
+        who_t += " Students"
+    # short institution/programme name: "NYU Abu Dhabi Master's" -> "NYU Abu Dhabi"
+    name = re.sub(r"(?i)\s+(?:master['’]s|mba|phd|bachelor['’]s|scholarships?)$", "",
+                  name or "").strip() or name
+    is_country = (name.lower() in COUNTRY_THEME or name == place
+                  or bool(re.search(r"(?i)government|ministry", name)))
+    clead = p["lead"] if course else ""
+    if re.search(r"(?i)master|phd|doctor", lvl or "") and re.search(r"(?i)undergrad|bachelor", who_t):
+        who_t = lvl + " Students"  # QEC: master's award, not "Undergrads"
+    kind_t = re.sub(r"['’]S\b", "'s", kind_t)
+    if re.search(r"(?i)bachelor|master|phd", kind_t):
+        kind_t = "Programme"
+    wks = (days or 0) // 7
+    urgent_ok = bool(dshort) and days is not None and 0 <= days and (
+        days <= 10 or rnd.random() < 0.25)
+    HK = []  # (family, tid, [l1, l2, l3])
+    def hk(fam, tid, cond, *ls):
+        if cond:
+            HK.append((fam, tid, [list(l) for l in ls]))
+    st = not course and not nonstudy
+    # news style ("Google is offering..." suited Khalid)
+    gov = bool(re.search(r"(?i)government|stipendium|national|ministry", f["Title"] + " " + f.get("Host", "")))
+    hk("news", "n1", name and ben and not course and (not is_country or gov), [H(name), N("Is Offering")], [H(ben)], [N("for"), H(who_t or (lvl + " Students" if lvl else "Students"))])
+    hk("news", "n2", name and lvl and st, [N("Big News:"), H(name)], [N("Opens"), H(lvl), N("Awards")], [N("With"), H(ben or "Funding")])
+    hk("news", "n3", name and ben and place and not course and not is_country and is_open, [N("Now Open in"), H(place)], [H(ben)], [N("at"), H(name)])
+    hk("news", "n4", name and who_t and not course and not is_country, [H(name), N("Is Looking for")], [H(who_t)], [N("Get"), H(ben)] if ben else [N("Apply for This"), H(kind_t)])
+    # question style
+    hk("question", "q1", place and ben and st, [N("Want to Study in"), H(place + "?")], [N("Get"), H(ben)], [N("at"), H(name or place)])
+    hk("question", "q3", lvl and place and st, [N("Planning Your"), H(lvl + "?")], [N("Do It in"), H(place)], [N("With"), H(ben)] if ben else [N("at"), H(name)])
+    hk("question", "q4", name and lvl and st, [N("Is"), H(name)], [N("on Your"), H(lvl), N("List?")], [N("Apply for This"), H(kind_t)])
+    # dream style
+    hk("dream", "d1", place and lvl and st, [N("Picture Yourself in"), H(place)], [N("Doing Your"), H(lvl)], [N("With"), H(ben)] if ben else [N("at"), H(name)])
+    hk("dream", "d2", place and st, [N("Your"), H(place), N("Dream")], [N("Starts at"), H(name)] if name and not is_country else [N("Starts With This"), H(kind_t)], [H(ben)] if ben else [N("for"), H(who_t)])
+    hk("dream", "d3", lvl and name and st and "&" not in lvl and " or " not in lvl and not is_country, [N("Your"), H(lvl), N("Could Start")], [N("at"), H(name)], [N("With"), H(ben)] if ben else [N("in"), H(place)])
+    # objection killers
+    hk("objection", "x1", intl and name and not course and not is_country, [N("Not a Local?"), H("No Problem")], [H(name), N("Accepts")], [H("International Students")])
+    hk("objection", "x2", no_ielts and name, [N("Worried About"), H("IELTS?")], [H("Not Required"), N("at")], [H(name)])
+    hk("objection", "x3", tuition and not pct and name, [N("Can't Afford"), H("Tuition?")], [H(name), N("Covers It")], [N("for"), H(who_t or lvl)])
+    hk("objection", "x4", pct and name, [N("Tuition"), H("Too High?")], [N("Get"), H(ben)], [N("at"), H(name)])
+    hk("objection", "x5", (stipend or amt) and name and st, [N("Worried About"), H("Living Costs?")], [H(name), N("Pays")], [H(amt or "a Monthly Stipend")])
+    # benefit first
+    hk("benefit", "b1", ben and place and lvl and st, [N("Study"), H(lvl), N("in"), H(place)], [N("With"), H(ben)], [N("for"), H(who_t)] if who_t else [N("at"), H(name)])
+    hk("benefit", "b2", ben and name, [N("Win" if prize else "Get"), H(ben)], [N("at"), H(name)], [N("for"), H(lvl or who_t)])
+    hk("benefit", "b3", flights and housing and place, [H("Flights + Housing")], [N("Covered in"), H(place)], [N("for"), H(who_t or lvl)])
+    # who it is for
+    hk("who", "w1", who_t and name and ben, [N("Calling All"), H(who_t)], [H(name), N("Offers")], [H(ben)])
+    hk("who", "w2", lvl and place and who_t and st, [H(who_t), N("Wanted")], [N("for"), H(lvl), N("in")], [H(place)])
+    # urgent (only style that mentions the deadline)
+    hk("urgent", "u1", urgent_ok and days <= 60 and name, [N("Only"), H(f"{days} Days Left")], [N("to Apply for"), H(kind_t)], [N("at"), H(name)])
+    hk("urgent", "u2", urgent_ok and ben and name, [N("Closing Soon:"), H(name)], [N("Get"), H(ben)], [N("Apply by"), H(dshort)])
+    hk("urgent", "u3", urgent_ok and 1 < wks <= 12 and ben, [H(f"{wks} Weeks Left")], [N("to Get"), H(ben)], [N("in"), H(place)] if place else [N("from"), H(name)])
+    # courses
+    hk("course", "c1", course and subj and clead, [N("Learn"), H(subj), N("Online")], [N("With a"), H("Certificate"), N("Included")], [N("From"), H(clead)])
+    hk("course", "c2", course and subj and clead, [N("Stop Paying for"), H(subj + " Courses")], [H(clead), N("Teach It")], [H("Certificate Included"), N("at No Cost")])
+    hk("course", "c3", course and subj and clead, [H(clead), N("Are Teaching")], [H(subj), N("Online at No Cost")], [N("Start"), H("Anytime"), N("You Want")])
+    hk("course", "c4", course and subj, [N("Want to Learn"), H(subj + "?")], [N("Online, at"), H("No Cost")], [N("Plus a"), H("Certificate"), N("to Show")])
+    hk("question", "q5", name and lvl and st and not is_country, [N("Want Your"), H(lvl)], [N("at"), H(name + "?")], [N("Apply for This"), H(kind_t)])
+    hk("objection", "x6", intl and name and lvl and not course, [H("International Students")], [N("Can Apply to"), H(name)], [N("for"), H(lvl)])
+    hk("who", "w4", who_t and place and st, [N("Calling All"), H(who_t)], [N("Your"), H(kind_t), N("Awaits")], [N("in"), H(place)])
+    hk("benefit", "b4", ben and who_t and name, [N("Win" if prize else "Get"), H(ben)], [N("Open to"), H(who_t)], [N("from"), H(name)])
+    HK = [h for h in HK if all(L and any(hh for _t, hh in L) for L in h[2])]
+    if is_list_article(f) or _host_list(f):
+        HK = []  # lists / several universities: no single institution to name
+    if is_country and not gov:
+        # "Australia Offers / Accepts" is wrong when a university, not the
+        # country, gives the award
+        HK = [h for h in HK if not any(L[0][0] == name and len(L) > 1 for L in h[2])]
+    _multi = bool(_host_list(f))
+    if _multi:
+        _bad = {w for w in (lead, p.get("country", "")) if w}
+        _has = lambda x: any(b in " ".join(t for t, _h in x[1]) for b in _bad)
+        O[:] = [x for x in O if not _has(x)] or O
+        M[:] = [x for x in M if not _has(x)] or M
+        E[:] = [x for x in E if not _has(x)] or E
+    if os.environ.get("PHOTO_DEBUG"):
+        for h in HK:
+            print("HK", h[0], h[1], [" ".join(t for t, _ in L) for L in h[2]],
+                  [fits(L) for L in h[2]], [round(line_px(L) / MAX_W, 2) for L in h[2]])
+    if nonstudy:
+        HK = [h for h in HK if not re.search(r"\bStudy", " ".join(t for L in h[2] for t, _ in L))]
+    def _okhk(h, strict):
+        lines = h[2]
+        if not all(fits(L) for L in lines):
+            return None
+        px = [line_px(L) for L in lines]
+        if min(px) < (0.36 if strict else 0.26) * MAX_W:
+            return None
+        w = [words(L) for L in lines]
+        if (w[0] & w[1]) or (w[1] & w[2]) or (w[0] & w[2]):
+            return None
+        avail = [slots(L) for L in lines]
+        pats = [pt for pt in PATTERNS if all(c in av for c, av in zip(pt, avail))]
+        if strict:
+            pats = [pt for pt in pats if pt != last_pat] or pats
+        elif not pats:
+            pats = ["".join(sorted(av)[0] for av in avail)]  # any one box per line
+        return (pats, avail) if pats else None
+    for strict in (True, False):
+        pool = [(h, _okhk(h, strict)) for h in HK if h[0] not in last_fams and h[1] != lp[2]]
+        if strict is False and not [x for x in pool if _okhk(x[0], False)]:
+            pool = [(h, _okhk(h, False)) for h in HK if h[1] != lp[2]]
+        pool = [(h, r) for h, r in pool if r]
+        if pool:
+            fams = sorted({h[0] for h, _r in pool})
+            fam = rnd.choice(fams)  # style first, so every style gets its turn
+            (fam, tid, lines), (pats, avail) = rnd.choice([x for x in pool if x[0][0] == fam])
+            pat = sorted(pats, key=lambda pt: (pt == last_pat, len(set(pt)) < 3, rnd.random()))[0]
+            final = [[(t, i == a[c]) for i, (t, _h) in enumerate(L)] for L, c, a in zip(lines, pat, avail)]
+            prev = lp[1] if lp[1] in _fams else ""
+            mem = f"{pat}:{fam}:{tid}" + (f":{prev}" if prev else "")
+            print(f"photo hook: style {fam}/{tid} ({len(pool)} styled options, {len(fams)} styles) memory={mem}")
+            return final, mem
+    if not urgent_ok:
+        _nd = [x for x in E if not re.search(r"\d{1,2} [A-Z][a-z]{2}|Days|Weeks|Deadline|Apply by|Closes",
+                                              " ".join(t for t, _h in x[1]))]
+        if _nd:
+            E[:] = _nd
     cands = []
     for rule in ((0.45, 0.36, False), (0.38, 0.30, False), (0.38, 0.30, True), (0.30, 0.25, True)):
         cands = collect(*rule)
@@ -3462,7 +3629,7 @@ def build_photo_hook(f, last=""):
     _q, oid, mid, eid, lines, pats, avail = rnd.choice(pool)
     pat = sorted(pats, key=lambda pt: (len(set(pt)) < 3, rnd.random()))[0]
     final = [[(t, i == a[c]) for i, (t, _h) in enumerate(L)] for L, c, a in zip(lines, pat, avail)]
-    print(f"photo hook: {len(cands)} possible hooks for this post; picked {oid}/{mid}/{eid}")
+    print(f"photo hook: {len(cands)} possible hooks for this post; picked {oid}/{mid}/{eid} memory={pat}:{eid}:{oid}:{mid}")
     return final, f"{pat}:{eid}:{oid}:{mid}"
 
 def _no_free(text):
