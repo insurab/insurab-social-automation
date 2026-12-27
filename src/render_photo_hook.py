@@ -77,24 +77,18 @@ def gradient(im, start=740, length=240, peak=0.88):
 
 def draw_logo(im):
     d = ImageDraw.Draw(im)
-    # Same size as Rashid's reference poster: white 116px circle at
-    # y=160 with a soft shadow, OA "A" symbol inside (no wordmark).
+    # Rashid picked option A: full OA logo (symbol + wordmark) in a
+    # white 116px circle at y=160 with a soft shadow (Qatar reference size).
     from PIL import ImageFilter
     cx, cy, D = W // 2, 160, 116
     P = 30
     sh = Image.new("RGBA", (D + 2 * P, D + 2 * P), (0, 0, 0, 0))
-    ImageDraw.Draw(sh).ellipse((P, P + 4, P + D, P + D + 4), fill=(0, 0, 0, 110))
-    sh = sh.filter(ImageFilter.GaussianBlur(7))
+    ImageDraw.Draw(sh).ellipse((P, P + 5, P + D, P + D + 5), fill=(0, 0, 0, 130))
+    sh = sh.filter(ImageFilter.GaussianBlur(8))
     im.paste(sh, (cx - D // 2 - P, cy - D // 2 - P), sh)
-    m = Image.new("L", (D * 4, D * 4), 0)
-    ImageDraw.Draw(m).ellipse((0, 0, D * 4 - 1, D * 4 - 1), fill=255)
-    m = m.resize((D, D), Image.LANCZOS)
-    im.paste(Image.new("RGB", (D, D), (255, 255, 255)), (cx - D // 2, cy - D // 2), m)
-    sym = Image.open(os.path.join(ASSETS, "oa-symbol.png")).convert("RGBA")
-    sw = 80
-    sh2 = round(sym.height * sw / sym.width)
-    sym = sym.resize((sw, sh2), Image.LANCZOS)
-    im.paste(sym, (cx - sw // 2, cy - sh2 // 2), sym)
+    badge = Image.open(os.path.join(ASSETS, "oa-badge.png")).convert("RGBA")
+    badge = badge.resize((D, D), Image.LANCZOS)
+    im.paste(badge, (cx - D // 2, cy - D // 2), badge)
 
 
 def draw_hook(im, lines):
