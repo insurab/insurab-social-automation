@@ -4133,17 +4133,38 @@ def caption_photo(f, keyword):
     tags = ["#scholarships", f"#{cslug}" if cslug else "", "#studyabroad", "#fundedprograms",
             f"#{oslug}" if oslug else "", "#internationalstudents", "#opportunities",
             f"#{year}" if year else ""]
+    if org.lower().startswith("the "):
+        tags[4] = ""
     if is_course_list(f):
-        tags[0], tags[2] = "#onlinecourses", "#upskill"
+        tags[0], tags[2], tags[3] = "#onlinecourses", "#upskill", "#certificate"
     tags = " ".join(dict.fromkeys(t for t in tags if t and not _FREE.search(t)))
     org = _no_free(org)
-    lines = [f"{flag} {name} | {tag}", summary,
-             f"Level: {level}\nFunding: {funding}\nEligibility: {elig}\nDeadline: {deadline}",
-             f"🔗 Details & Application: Link in Bio or visit:\n{link}\n",
-             f"Credit: {org}, {re.sub(r'^the ', '', _country_display(country)) if country else 'Worldwide'}.\n"
-             f"Disclaimer: Opportunities Arena is not affiliated with {org}. Eligibility, "
-             f"benefits and deadlines are subject to official terms.",
-             tags]
+    # Short photo caption (Khalid 30 Dec): not the long Insurab format.
+    # Hook line, one sentence, 3 short facts (the table poster's verified
+    # one-line rows), link, one-line disclaimer, 5 tags.
+    try:
+        _rows = build_table_content(f)[0]["table"]["rows"]
+    except Exception:
+        _rows = []
+    _skip = ("Host", "Status", "Location", "How to Apply", "Deadline", "Tuition", "Organization", "Organiser")
+    _ico = {"Level": "🎓", "Funding": "💰", "Stipend": "💰", "Benefits": "💰", "Open To": "👥",
+            "Who": "👥", "Eligibility": "👥", "Duration": "⏳", "Provider": "🏛", "Courses": "📚"}
+    facts = [f"{_ico.get(l, '✅')} {l}: {_no_free(v)}" for l, v in _rows if l not in _skip and v][:3]
+    dl_s = re.split(r"\s*\(", deadline)[0].strip()
+    if dl_s and not re.search(r"(?i)none|not stated|no deadline", dl_s):
+        facts.append(f"📅 Deadline: {dl_s}")
+    sent = re.split(r"(?<=[.!?])\s", summary.replace("…", "").strip())[0].strip()
+    if len(sent) > 150:
+        cut = max(sent.rfind(", ", 0, 150), sent.rfind(" for ", 0, 150), sent.rfind(" who ", 0, 150))
+        sent = (sent[:cut].rstrip(",") + ".") if cut > 60 else ""
+    tags5 = " ".join(tags.split()[:5])
+    lines = [f"{flag} {name} | {tag}", sent, "\n".join(facts),
+             f"🔗 Link in Bio or visit: {link}",
+             (f"Source: {org}. Opportunities Arena is not affiliated. Official terms apply."
+              if org and not org.lower().startswith("the ") else
+              "Opportunities Arena is not affiliated with the provider. Official terms apply."),
+             tags5]
+    lines = [x for x in lines if x]
     return "\n\n".join(lines)
 
 def _photo_status(f):
