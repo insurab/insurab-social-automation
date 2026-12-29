@@ -6,7 +6,7 @@ to 1080 wide, subject in the upper two-thirds; dark gradient from
 y~780 to 88% black ~240px lower (photo still faintly visible, never a
 solid block); OA symbol in a white 140px circle centred at
 y=160; 3-line news hook, Poppins Bold 44, white with soft shadow,
-exactly one yellow (249,201,5) box per line (56px tall, 9px side
+one or two yellow (249,201,5) boxes per line (56px tall, 9px side
 padding, black text), first box top y=960, line pitch 72; yellow
 "Apply Now" button (Poppins Bold 33, 50px tall) 36px below the last
 line. No links, no red boxes, no "Free".
@@ -19,7 +19,7 @@ YELLOW = (249, 201, 5)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, "assets")
 FONT = os.path.join(ASSETS, "fonts", "Poppins-Bold.ttf")
-SIZE = 52  # Khalid 26 Dec: 44 looked too small
+SIZE = 48  # 44 looked too small (26 Dec); 48 fits ~35 chars like his competitor references (30 Dec)
 BOX_H, PAD, TOP, PITCH = 66, 11, 920, 84
 SIDE = 80  # minimum empty space each side
 MAX_W = W - 2 * SIDE
@@ -149,8 +149,8 @@ def render_photo_poster(photo_path, lines, out_path):
         if abs((x0 + x1) / 2 - W / 2) > 2:
             bad.append(f"line {i + 1} not centred")
     per_line = [sum(1 for t, h in segs if h) for segs in lines]
-    if per_line != [1] * len(lines):
-        bad.append(f"yellow boxes per line {per_line} (need exactly 1)")
+    if not all(1 <= n <= 2 for n in per_line):
+        bad.append(f"yellow boxes per line {per_line} (need 1-2)")
     if len(lines) != 3:
         bad.append(f"{len(lines)} hook lines (need 3)")
     if H - button[3] < 80:

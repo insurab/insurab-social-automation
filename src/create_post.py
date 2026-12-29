@@ -3285,7 +3285,7 @@ def build_photo_hook(f, last=""):
     o("O13", place and not course, N("Your Ticket to"), H(place))
     o("O14", level and place, N("Your"), H(lvl), N("in"), H(place))
     o("O15", level and place, N("Study"), H(level), N("in"), H(place))
-    o("O16", who and not course, N("Big News for"), H(who))
+    o("O16", False, N("Big News for"), H(who))  # weak (30 Dec)
     o("O17", days is not None and 0 < days <= 30, N("Only"), H(f"{days} Days"), N("Left"))
     o("O18", days is not None and 0 < days <= 45, H(f"{days} Days"), N("to Apply"))
     o("O19", days is not None and 0 < days <= 14 and name, N("Last Chance:"), H(name))
@@ -3326,7 +3326,7 @@ def build_photo_hook(f, last=""):
     o("O49", lead and not course and p.get("lead_kind") != "country", N("Study at"), H(lead))
     o("O50", lead and not course, H(lead), N("Is Offering a"), H(kind_t))
     o("O51", place and not course, N("New"), H(kind_t), N("in"), H(place))
-    o("O52", lead and not course, H(kind_t + " Alert:"), N(lead))
+    o("O52", False, H(kind_t + " Alert:"), N(lead))  # "Programme Alert: Commonwealth" read badly (30 Dec)
     o("O53", inst and len(inst) <= 24, H(inst))
     o("O54", place and not course, N("Study in"), H(place))
     # ---- middles (line 2)
@@ -3369,7 +3369,7 @@ def build_photo_hook(f, last=""):
     e("E1", dshort, H(f"Apply by {dshort}"))
     e("E2", dshort, N("Closes"), H(dshort))
     e("E3", dshort, N("Deadline:"), H(dshort))
-    e("E4", days is not None and 0 < days <= 60, N("Only"), H(f"{days} Days Left"))
+    e("E4", days is not None and 1 < days <= 60, N("Only"), H(f"{days} Days Left"))
     e("E5", days is not None and 14 < days <= 90, H(f"{(days or 0) // 7} Weeks"), N("Left to Apply"))
     for i, k in enumerate(p["killers"]):
         if not k.startswith("Apply by"):
@@ -3562,10 +3562,6 @@ def build_photo_hook(f, last=""):
     lvs = (lvl + " Students") if lvl and not re.search(r"(?i)student", lvl) else lvl
     # closing lines (line 3), each a full line; the deadline only when urgent
     C3 = []
-    if is_open:
-        C3.append([N("Applications Are"), H("Open Right Now")])
-    C3.append([N("Tap the"), H("Link in Bio"), N("to Apply")])
-    C3.append([N("Full Details and Link"), H("in Bio")])
     if intl or world:
         C3.append([N("Open to"), H("International Students")] if not pro else [H("Any Nationality"), N("Can Apply Now")])
     if ages:
@@ -3575,9 +3571,335 @@ def build_photo_hook(f, last=""):
     if urgent_ok and dshort:
         C3.append([N("Apply Before the"), H(dshort), N("Deadline")])
     if urgent_ok and days is not None and 0 < days <= 60:
-        C3.append([N("Only"), H(f"{days} Days Left"), N("to Apply")])
+        C3.append([N("Only"), H(f"{days} Days Left"), N("to Apply")] if (days or 0) > 1 else [H("Last Day"), N("to Apply")])
     def c3(i):
         return C3[(i + rnd.randrange(len(C3))) % len(C3)] if C3 else [N("Apply for This"), H(kind_t)]
+    # ---- v35: competitor-style hooks (studied @fully.scholarships and
+    # @scholarshipscorner, 30 Dec 2026). One flowing sentence split over 3
+    # FULL lines, always naming the programme, packed with real selling
+    # points: funding tag, duration, place, level, money, objection killers
+    # ("Open to All", "No IELTS", "No Application Fee"). No "link in bio",
+    # deadline only in the urgent version. Every fact comes from the post.
+    cert = "certific" in (tl + " " + " ".join(f.get("Benefits", []))).lower()
+    _blob2 = " ".join([f["Title"], f.get("TitleTail", ""), f.get("Intro", ""), f.get("What it covers", "")]
+                      + f.get("Benefits", []) + f.get("Eligibility", []) + [f.get("Deadline", ""), f.get("How to apply", "")]).lower()
+    _yr2 = re.search(r"\b(20\d\d(?:[/–-]\d{2,4})?)\b", html.unescape(f["Title"]))
+    year = _yr2.group(1) if _yr2 else ""
+    prog = re.sub(r"\s+20\d\d\b.*$", "", html.unescape(f["Title"])).strip()
+    prog = _no_free(prog) or prog
+    progY = f"{prog} {year}".strip()
+    _du = re.search(r"\b(\d{1,2})[- ](days?|weeks?|months?|years?)\b", html.unescape(f.get("TitleTail", "") + " " + f["Title"]), re.I) \
+        or re.search(r"\b(\d{1,2}|two|three|four|six|nine|ten|twelve)[- ](day|week|month|year)s?[- ](?:long )?(?:programme|program|master|master's|"
+                     r"internship|course|summit|forum|fellowship|research|leadership|camp|conference|exchange|placement|degree)", _blob2)
+    _nmap = {"two": "2", "three": "3", "four": "4", "six": "6", "nine": "9", "ten": "10", "twelve": "12"}
+    if _du:
+        _n = _nmap.get(_du.group(1).lower(), _du.group(1))
+        _u = _du.group(2).lower().rstrip("s")
+        dur_t = f"{_n} {_u.title()}{'s' if _n != '1' else ''}"
+    else:
+        dur_t = ""
+    ffund = _ff(f["Title"] + " " + f.get("TitleTail", "") + " " + f.get("Intro", "") + " " + f.get("What it covers", ""))
+    nofee = bool(re.search(r"no application fee|no fee to apply|application fee: none|free to apply|no registration fee|no enrollment fee", _blob2))
+    open_all = bool(world or re.search(r"open to all nationalities|all nationalities|any nationality|open worldwide", _blob2))
+    lv2 = (lvl or "").replace(" and ", " & ")
+    money2 = (amt or "")
+    sell = []  # strongest objection killers, in order
+    if no_ielts:
+        sell.append([("No IELTS Required", True)])
+    if nofee:
+        sell.append([("No Application Fee", True)])
+    if open_all and not course:
+        sell.append([("Open to All Nationalities", True)])
+    def W(*parts):
+        """parts: (text, highlight) -> word tokens"""
+        out = []
+        pid = 0
+        _parts = []
+        for t, hl in parts:
+            if not t:
+                continue
+            m_y = re.match(r"^(.*\S)\s+(20\d\d\S*)$", t)
+            if m_y and not re.search(r"[$€£¥%]", m_y.group(1)):
+                _parts += [(m_y.group(1), hl), (m_y.group(2), False)]  # year is its own plain part
+            else:
+                _parts.append((t, hl))
+        for t, hl in _parts:
+            pid += 1
+            for w in t.split():
+                out.append((w, hl, pid))
+        clean = []
+        for w, hl, pi in out:
+            if w in ("|", "–") and (not clean or clean[-1][0] in ("|", "–")):
+                continue
+            clean.append((w, hl, pi))
+        while clean and clean[-1][0] in ("|", "–", "in", "With", "for", "the"):
+            clean.pop()
+        if len(clean) < 6:
+            return None
+        # pack more real selling points until the sentence fills 3 lines
+        _txt = lambda tk: " ".join(x[0] for x in tk)
+        extras = [x for x in (lv2, s0, s1, money2, ben, dur_t,
+                              "Open to All Nationalities" if open_all and not course else "")
+                  if x and x.lower() not in _txt(clean).lower()
+                  and not (x.startswith("Open to All") and re.search(r"(?i)open to all", _txt(clean)))
+                  and not (x == lv2 and x.split()[0].replace("’", "'").lower()[:6] in _txt(clean).replace("’", "'").lower())]
+        while extras and line_px([(_txt(clean), False)]) < 2.2 * MAX_W:
+            x = extras.pop(0)
+            pid += 1
+            clean.append(("|", False, pid))
+            pid += 1
+            for w in x.split():
+                clean.append((w, True, pid))
+        return clean
+    CH = []  # (family, tid, tokens)
+    BOUND = set()
+    def ch(fam, tid, cond, *parts):
+        if cond:
+            tk = W(*parts)
+            if tk:
+                CH.append((fam, tid, tk))
+    pl = place if place and place.lower() not in prog.lower() else ""
+    # objection killers exactly as competitors write them (30 Dec refs)
+    if open_all and no_ielts:
+        KILL = [("Open to all", False), ("–", False), ("Without IELTS", True)]
+    elif nofee and no_ielts:
+        KILL = [("No Application Fee", False), ("|", False), ("No IELTS", True)]
+    elif open_all and nofee:
+        KILL = [("Open to all", False), ("–", False), ("No Application Fee", True)]
+    elif open_all:
+        KILL = [("Open to all", True)]
+    elif nofee:
+        KILL = [("No Application Fee", True)]
+    elif no_ielts:
+        KILL = [("Without IELTS", True)]
+    else:
+        KILL = []
+    prog_rest0 = prog[len(nmx):].strip() if nmx and prog.lower().startswith(nmx.lower()) else ""
+    kplural = ("Scholarships" if "scholar" in kind_t.lower() else "Internships" if "intern" in kind_t.lower()
+               else "Fellowships" if "fellow" in kind_t.lower() else "")
+    s0 = sell[0][0][0] if sell else ""
+    s1 = sell[1][0][0] if len(sell) > 1 else ""
+    # --- exact competitor patterns (his 30 Dec references) ---
+    short_dur = dur_t and re.search(r"(?i)day|week|month", dur_t)
+    ch("fund", "A1", short_dur and ffund and not course, (dur_t, False), ("Fully Funded", True), (prog, False),
+       ((f"in {pl}" if pl else ""), True), ("–", False), *KILL)
+    ch("fund", "A2", short_dur and ffund and not course, ("Fully Funded", True), (dur_t, False), (prog, True),
+       ((f"in {pl}" if pl else ""), False), ("–", False), *KILL)
+    if prog_rest0 and len(prog_rest0.split()) == 1:
+        prog_rest0 = kplural or prog_rest0  # "has Announced Scholarships", not "[Scholarship]"
+    _ann_ok = nmx and nmx != prog and len(nmx.split()) <= 4
+    ch("announce", "B1", _ann_ok and not is_country and not course and (ffund or ben or lv2),
+       (nmx, True), ("has Announced", False), ("Fully Funded" if ffund else "", False),
+       (prog_rest0 or kplural or kind_t, True), ((f"in {pl}" if pl and pl.lower() not in nmx.lower() else ""), False),
+       (("for " + lv2) if lv2 and lv2.split()[0].replace("’", "'").lower()[:6] not in (prog_rest0 or prog).replace("’", "'").lower() else "", False),
+       ("–", False), *(KILL or [(ben, True)]))
+    ch("course", "B2", course and clead and subj, (clead, True), ("Launched", False), (subj + " Online Courses", True),
+       ("With", False), ("Certificates" if cert else "Lessons at No Cost", True), ("–", False), ("No Enrollment Fee", True))
+    ch("open", "C1", is_open and not course, ("Applications Open For", False),
+       ("Fully Funded" if ffund else "", True), (prog, True), ((f"in {pl}" if pl else ""), True), ("–", False),
+       *(KILL or ([(lv2, True)] if lv2 else [(ben, True)])))
+    ch("country", "D1", pl and nmx and not is_country and ffund and kplural and not course,
+       (pl, False), ("Opens", False), ("Fully Funded", True), (kplural, True), (f"at {nmx}", False), ("–", False), *KILL)
+    ch("money", "E1", money2 and not course, (prog, True), ((f"in {pl}" if pl else ""), False), ("|", False),
+       (money2, True), ("–", False), *KILL)
+    # funding-tag first ("Fully Funded Erasmus Mundus Scholarship 2027 in Europe | 2 Years")
+    ch("fund", "f1", ffund and not course, ("Fully Funded", True), (progY, False), ((f"in {pl}" if pl else ""), True),
+       ("|", False), (lv2 or dur_t or s0, False))
+    ch("fund", "f2", ffund and not course and not pl, ("Fully Funded", True), (progY, False), ("|", False),
+       (lv2 or dur_t, True), ("–", False), (s0 or "Apply Now", False))
+    # duration first ("4 Days Fully Funded Young Economic Forum Dubai – Open to All, Without IELTS")
+    ch("duration", "d1", dur_t and not course and re.search(r"(?i)day|week|month", dur_t), (dur_t, True),
+       ("Fully Funded" if ffund else "", ffund), (progY, False), ((f"in {pl}" if pl else ""), True), ("–", False), (s0 or ben, False))
+    ch("duration", "d2", dur_t and not course and not ffund and re.search(r"(?i)day|week|month", dur_t), (dur_t, True),
+       (progY, False), ((f"in {pl}" if pl else ""), True), ("–", False), (s0 or ben or "Apply Now", False))
+    ch("duration", "d3", dur_t and pl and not course and (st or not re.search(r"(?i)year", dur_t)), ("Spend", False), (dur_t, True), ((f"in {pl}" if pl else ""), False),
+       ("With the", False), (progY, True), ("|", False), (money2 or ben or s0, False))
+    # applications open ("Applications Open for Taiwan International Internship Program (NTD 30,000/Month + Airfare)")
+    ch("open", "o1", is_open and not course, ("Applications Open for", False), (progY, True), ((f"in {pl}" if pl else ""), False),
+       ("|", False), (ben or s0 or lv2, True))
+    ch("open", "o2", is_open and not course and not pl, ("Applications Open for the", False), (progY, True),
+       ("|", False), (ben or s0 or lv2, True))
+    # study-in ("Study in Sweden With a Fully Funded Swedish Institute Scholarship")
+    ch("study", "s1", pl and st and ben, ("Study in", False), (pl, True), ("With", False), (ben, True),
+       ("Through the", False), (progY, False))
+    ch("study", "s2", pl and st and ffund, ("Study in", False), (pl, True), ("With a Fully Funded", False), (prog, True),
+       ("|", False), (lv2 or s0, False))
+    # money ("Master Mind Scholarship 2027 in Belgium | Up to €10,750 in Funding")
+    ch("money", "m1", money2 and not course, (progY, False), ((f"in {pl}" if pl else ""), True), ("|", False), (money2, True),
+       ("–", False), (s0 or lv2, False))
+    ch("money", "m2", money2 and (stipend or "month" in money2.lower() or "week" in money2.lower()) and pl and not course,
+       ("Get Paid", False), (money2, True), ((f"in {pl}" if pl else ""), False), ("Through the", False), (progY, True))
+    # institution news ("Harvard University Is Offering ... for Everyone – No Enrollment Fee")
+    ch("news", "n1", nmx and ben and not course and not is_country, (nmx, True), ("Is Offering", False), (ben, True),
+       ("for", False), (lvs or who_t or "International Students", False), ("–", False), (s0 or ("Apply by " + dshort if urgent_ok and dshort else ""), False))
+    prog_rest = prog[len(nmx):].strip() if nmx and prog.lower().startswith(nmx.lower()) else prog
+    ch("news", "n2", nmx and not course and not is_country and (s0 or ben) and len(prog_rest.split()) >= 2,
+       (nmx, True), ("Opens Its" if prog_rest != prog else "Opens the", False), (prog_rest + (" " + year if year else ""), False),
+       ("for", False), (lvs or who_t or "Applicants Worldwide", False), ("–", False), (s0 or ben, True))
+    # calling ("Switzerland Is Calling: 3,486 CHF/Month Internship in Geneva")
+    ch("calling", "c1", pl and (money2 or ben) and not course, (pl, True), ("Is Calling:", False), (progY, False),
+       ("With", False), (money2 or ben, True))
+    ch("calling", "c2", pl and flights and not course, ("Travel to", False), (pl, True), ("for the", False), (progY, False),
+       ("|", False), ("Flights Covered" if not ffund else "Fully Funded", True))
+    # urgent (only here a deadline)
+    ch("urgent", "u1", urgent_ok and days is not None and 0 < days <= 30 and not course, (progY, False), ((f"in {pl}" if pl else ""), True),
+       ("–", False), ((f"Only {days} Days Left" if (days or 0) > 1 else "Last Day"), True), ("to Apply", False))
+    # courses ("Google Has Launched ... Course With Certificate – No Enrollment Fee"; never "Free")
+    ch("course", "k1", course and clead and subj, (clead, True), ("Has Launched", False), (subj, True),
+       ("Online Courses With", False), ("Certificates" if cert else "No Cost", True), ("– No Enrollment Fee", False))
+    ch("course", "k2", course and clead, ("Stop Paying for Courses!", False), (clead, True), ("Offers", False),
+       ((f"{len(f.get('CourseList', []))} Courses" if len(f.get("CourseList", [])) >= 2 else subj + " Courses"), True),
+       ("With Certificates" if cert else "at No Cost", False))
+    ch("course", "k3", course and subj, ("Learn", False), (subj, True), ("Online at No Cost and Earn a", False),
+       ("Certificate" if cert else "Skill", True), ("– Open to Everyone", False))
+    if nonstudy:
+        CH = [c for c in CH if not any(t[0] == "Study" for t in c[2])]
+    if is_list_article(f) or (_host_list(f) and not course):
+        CH = [c for c in CH if c[0] in ("fund", "open", "urgent")]
+    def _wrap(tokens, strict):
+        """split one sentence into 3 full lines (each 62-100% of width);
+        one yellow box per line = the longest highlighted run on it"""
+        n = len(tokens)
+        best = None
+        def _ok_cut(k):
+            w0, h0, p0 = tokens[k - 1]
+            w1, h1, p1 = tokens[k]
+            if p0 != p1:
+                return True  # between two phrases
+            part = [t[0] for t in tokens if t[2] == p0]
+            if re.search(r"[\d$€£¥%+]", " ".join(part)):
+                return False  # never inside an amount or a number phrase
+            if part and part[0] == "in":
+                return False  # "in Saudi Arabia" stays together
+            if w0 in ("Abu", "New", "Hong", "Saudi", "South", "North", "United", "Los", "San", "Sri", "El", "Al",
+                      "Hong", "Costa", "Puerto", "Cape", "St.", "Rising", "Mundus"):
+                return False  # never "Abu / Dhabi"
+            pos = [t[0] for t in tokens].index(w0) if False else None
+            k0 = sum(1 for t in tokens[:k] if t[2] == p0)
+            if k0 < 2 or len(part) - k0 < 2:
+                return False  # no one-word scraps of a name
+            return len(part) >= 4  # only long names may break between words
+        for i in range(1, n - 1):
+            for j in range(i + 1, n):
+                if not (_ok_cut(i) and _ok_cut(j)):
+                    continue
+                parts = [[t[:2] for t in tokens[:i]], [t[:2] for t in tokens[i:j]], [t[:2] for t in tokens[j:]]]
+                # a separator at a line break is simply dropped
+                parts = [[t for k, t in enumerate(pp) if not ((k == 0 or k == len(pp) - 1) and t[0] in ("|", "–"))] for pp in parts]
+                if any(not pp for pp in parts):
+                    continue
+                if any(p[0][0] in ("|", "–", "in", "With", "for", "the") and k for k, p in enumerate(parts)) and strict:
+                    pass
+                if any(p[0][0] in ("|", "–") or p[-1][0] in ("|", "–", "in", "the", "for", "With", "a") for p in parts):
+                    continue
+                if any(re.fullmatch(r"20\d\d\S*", p[0][0]) for p in parts[1:]):
+                    continue  # never "2027 | ..." at the start of a line
+                _cuts = 0
+                _mid = sum(1 for k in (i, j) if tokens[k - 1][2] == tokens[k][2])
+                lines = []
+                for p in parts:
+                    segs = []
+                    for w, hl in p:
+                        if segs and segs[-1][1] == hl:
+                            segs[-1] = (segs[-1][0] + " " + w, hl)
+                        else:
+                            segs.append((w, hl))
+                    runs = [k for k, (t, hl) in enumerate(segs) if hl]
+                    if not runs:
+                        # no box on this line: box its strongest words (a
+                        # number or the longest Capitalised run), like
+                        # "[Applications] Open for ..." on competitor posts
+                        ws = [w for w, _ in p]
+                        stop = {"for", "the", "in", "with", "to", "a", "an", "and", "of", "|", "–", "at", "through", "is", "open"}
+                        best_run, cur = [], []
+                        for k, w in enumerate(ws):
+                            if (w[:1].isupper() or w[:1].isdigit() or w[:1] in "$€£¥") and w.lower() not in stop:
+                                cur.append(k)
+                            else:
+                                if len(" ".join(ws[c] for c in cur)) > len(" ".join(ws[c] for c in best_run)):
+                                    best_run = cur
+                                cur = []
+                        if len(" ".join(ws[c] for c in cur)) > len(" ".join(ws[c] for c in best_run)):
+                            best_run = cur
+                        if not best_run:
+                            break
+                        segs = []
+                        for k, w in enumerate(ws):
+                            hl = k in best_run
+                            if segs and segs[-1][1] == hl:
+                                segs[-1] = (segs[-1][0] + " " + w, hl)
+                            else:
+                                segs.append((w, hl))
+                        runs = [k for k, (t, hl) in enumerate(segs) if hl]
+                    keep = set(sorted(runs, key=lambda k: -len(segs[k][0]))[:2])  # 1-2 boxes per line
+                    segs = [(t, hl and k in keep) for k, (t, hl) in enumerate(segs)]
+                    # merge neighbouring plain text
+                    m2 = []
+                    for t, hl in segs:
+                        if m2 and not hl and not m2[-1][1]:
+                            m2[-1] = (m2[-1][0] + " " + t, False)
+                        else:
+                            m2.append((t, hl))
+                    lines.append(m2)
+                if os.environ.get("WRAP_DEBUG"):
+                    print("  try", [" ".join(t for t, _ in L) for L in lines], [round(line_px(L) / MAX_W, 2) for L in lines] if len(lines) == 3 else len(lines))
+                if len(lines) != 3 or not all(fits(L) for L in lines):
+                    continue
+                px = [line_px(L) for L in lines]
+                lo = 0.66 if strict else 0.55
+                if min(px) < lo * MAX_W:
+                    continue
+                score = max(px) - min(px) + _cuts * 0.35 * MAX_W + _mid * 0.6 * MAX_W
+                # a box that is only a year or a tiny word looks broken
+                if any(re.fullmatch(r"\[?20\d\d\S*|&.*|[A-Z][a-z]{0,3}", t) for L in lines for t, hl in L if hl):
+                    score += 0.5 * MAX_W
+                if best is None or score < best[0]:
+                    best = (score, lines)
+        return best[1] if best else None
+    def _slot(L):
+        k = [i for i, (_t, hl) in enumerate(L) if hl][0]
+        return "S" if k == 0 else ("E" if k == len(L) - 1 else "M")
+    if os.environ.get("PHOTO_DEBUG"):
+        for c in CH:
+            print("CH", c[0], c[1], " ".join(("[" + t[0] + "]") if t[1] else t[0] for t in c[2]), "->",
+                  _wrap(c[2], False))
+    _cfams = {"fund", "duration", "open", "study", "money", "news", "calling", "urgent", "course"}
+    _last2 = {x for x in (lp[1], lp[3] if len(lp) > 3 else "") if x in _cfams}
+    def _variants(tk):
+        """full sentence first, then shorter: no year, then without the
+        last '| ...' selling point, then both"""
+        out = [tk]
+        noyear = [t for t in tk if not re.fullmatch(r"20\d\d\S*", t[0])]
+        def cut_last(x):
+            idx = [k for k, t in enumerate(x) if t[0] in ("|", "–")]
+            return x[:idx[-1]] if idx and idx[-1] > len(x) * 0.5 else x
+        for v in (noyear, cut_last(tk), cut_last(noyear), cut_last(cut_last(noyear))):
+            if v and v not in out and len(v) >= 5:
+                out.append(v)
+        return out
+    def _wrapv(tk, strict):
+        for v in _variants(tk):
+            r = _wrap(v, strict)
+            if r:
+                return r
+        return None
+    for strict, avoid in ((True, True), (False, True), (True, False), (False, False)):
+        pool = []
+        for fam, tid, tk in CH:
+            if (avoid and fam in _last2) or tid == lp[2]:
+                continue
+            L3 = _wrapv(tk, strict)
+            if L3:
+                pool.append((fam, tid, L3))
+        if pool:
+            fams = sorted({x[0] for x in pool})
+            fam = rnd.choice(fams)
+            fam, tid, L3 = rnd.choice([x for x in pool if x[0] == fam])
+            pat = "".join(_slot(L) for L in L3)
+            prev = lp[1] if lp[1] in _cfams else ""
+            mem = f"{pat}:{fam}:{tid}" + (f":{prev}" if prev else "")
+            print(f"photo hook: competitor style {fam}/{tid} ({len(pool)} options, {len(fams)} styles) memory={mem}")
+            return L3, mem
     # ---- full 3-line hooks; each line lists versions long -> short
     kn = "" if kind_t.lower() in nm.lower() else kind_t  # never "KTH Scholarship Scholarship"
     lvl_s = ("Bachelor's to PhD" if re.search(r"(?i)bachelor", lvl or "") and re.search(r"(?i)phd|doctor", lvl or "")
@@ -3644,8 +3966,8 @@ def build_photo_hook(f, last=""):
        ([N("For a"), H(kind_t), N("at"), H(nmx)], [N("Apply for This"), H(kind_t), N("Today")]) if nmx and not is_country
        else ([N("Apply for This"), H(kind_t), N("Today")],), c3(18))
     hk("urgent", "u1", urgent_ok and days is not None and 0 < days <= 60 and nmx,
-       ([N("Only"), H(f"{days} Days Left"), N("to Apply")],),
-       ([N("for the"), H(nmx), N(kind_t)], [N("for the"), H(nmx)]),
+       ([N("Only"), H(f"{days} Days Left"), N("to Apply")] if (days or 0) > 1 else [H("Last Day"), N("to Apply")],),
+       ([N("for the"), H(nmx), N(kind_t)] if kind_t.lower() not in nmx.lower() else [N("for the"), H(nmx)], [N("for the"), H(nmx)]),
        ([N("Get"), H(ben), N("If Selected")], [N("Get"), H(ben)]) if ben else ([N("Applications Close"), H(dshort)],))
     hk("urgent", "u2", urgent_ok and ben and nmx and dshort,
        ([N("Closing Soon:"), H(nmx), N(kind_t)], [N("Closing Soon:"), H(nmx)]),
@@ -3672,6 +3994,10 @@ def build_photo_hook(f, last=""):
        ([N("At"), H("No Cost"), N("With a Certificate")], [N("At"), H("No Cost")]))
     HK = [h for h in HK if all(L and any(hh for _t, hh in L) for L in h[2])
           and all(t.strip() and t.strip() not in ("?", "for", "of") for L in h[2] for t, _ in L)]
+    # weak lines he rejected (30 Dec): never used again
+    HK = [h for h in HK if h[1] not in ("b2", "n2", "x5", "w2", "q4", "d2", "g2", "g3", "g4", "g5", "g6")]
+    HK = [h for h in HK if not re.search(r"If Selected|Apply for This|Now Accepting|and More From|Can Apply for$",
+                                          " | ".join(" ".join(t for t, _ in L) for L in h[2]))]
     if is_list_article(f) or (_host_list(f) and not course):
         HK = []  # lists / several universities: no single institution to name
     if is_country and not gov:
@@ -3881,8 +4207,8 @@ def qa_checklist_photo(content, f):
     add("photo: no word 'Free' on poster or caption",
         not _FREE.search(text) and not _FREE.search(cap_nolink),
         str([l for l in cap_nolink.splitlines() if _FREE.search(l)] + _FREE.findall(text)))
-    add("photo: max ~32 chars per line",
-        all(len(" ".join(t for t, _h in L)) <= 34 for L in lines),
+    add("photo: max ~36 chars per line",
+        all(len(" ".join(t for t, _h in L)) <= 37 for L in lines),
         str([len(" ".join(t for t, _h in L)) for L in lines]))
     add("photo: 'Will Pay You' only with a real stipend",
         "Will Pay You " not in text + " " or f.get("_photo_parts", {}).get("stipend"), text)
@@ -3897,7 +4223,7 @@ def qa_checklist_photo(content, f):
     wrong = [norm(x) for x in re.findall(money, text) if norm(x) not in stated]
     add("photo: every amount matches the post", not wrong, ", ".join(wrong))
     add("photo: no link on poster", not re.search(r"https?://|www\.|\.com\b", text), text)
-    add("photo: visual QA (size, margins, centred, 1 box per line, gradient)",
+    add("photo: visual QA (size, margins, centred, 1-2 boxes per line, gradient)",
         f.get("_rendered") and not f.get("_visual_qa"), str(f.get("_visual_qa")))
     add("photo: box positions differ from the last post",
         content.get("pattern", "")[:3] != (content.get("last") or "")[:3], content.get("pattern"))
