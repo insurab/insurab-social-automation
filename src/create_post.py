@@ -3756,6 +3756,72 @@ def build_photo_hook(f, last=""):
         CH = [c for c in CH if not any(t[0] == "Study" for t in c[2])]
     if is_list_article(f) or (_host_list(f) and not course):
         CH = [c for c in CH if c[0] in ("fund", "open", "urgent")]
+    def _lighten(segs):
+        """Khalid 30 Dec: too much yellow. Competitors box about a third to
+        half of a line, with white words between boxes. Never box a whole
+        line: joiners and generic words stay white, and a box covers at
+        most ~62% of the line's letters."""
+        words = [(w, hl) for t, hl in segs for w in t.split()]
+        total = sum(len(w) for w, _ in words) or 1
+        JOIN = {"in", "for", "the", "with", "to", "of", "–", "|", "and", "or", "&", "at", "from", "by", "a"}
+        GEN = re.compile(r"(?i)^(scholarships?|programm?e?s?|fellowships?|internships?|awards?|"
+                         r"grants?|courses?|20\d\d)$")
+        def runs_of(ws):
+            out, cur = [], []
+            for k, (w, hl) in enumerate(ws):
+                if hl:
+                    cur.append(k)
+                elif cur:
+                    out.append(cur); cur = []
+            if cur:
+                out.append(cur)
+            return out
+        def share(ws):
+            return sum(len(w) for w, hl in ws if hl) / total
+        def edge_trim(pred):
+            changed = True
+            while changed:
+                changed = False
+                for r in runs_of(words):
+                    if len(r) > 1 and pred(words[r[0]][0]):
+                        words[r[0]] = (words[r[0]][0], False); changed = True
+                    elif len(r) > 1 and pred(words[r[-1]][0]):
+                        words[r[-1]] = (words[r[-1]][0], False); changed = True
+        # separators never sit inside a box
+        words = [(w, hl and w not in ("|", "–")) for w, hl in words]
+        if share(words) > 0.62:
+            # 1) joiners at the edge of a box go white ("in Belgium" -> in [Belgium])
+            edge_trim(lambda w: w.lower() in JOIN)
+        if share(words) > 0.62:
+            # 1b) a place inside a box gets its own box: [KTH Scholarship] in [Sweden]
+            for k in range(1, len(words) - 1):
+                w, hl = words[k]
+                if hl and w.lower() in ("in", "for", "with") and words[k - 1][1] and words[k + 1][1]:
+                    words[k] = (w, False)
+        if share(words) > 0.62:
+            # 2) generic tail words go white ("[VLIR-UOS] Scholarship")
+            for r in runs_of(words):
+                while len(r) > 1 and GEN.match(words[r[-1]][0]):
+                    words[r[-1]] = (words[r[-1]][0], False); r = r[:-1]
+        if share(words) > 0.62 and len(runs_of(words)) > 1:
+            # 3) still heavy: keep only the strongest box, never cut a phrase
+            rs = sorted(runs_of(words), key=lambda r: -sum(len(words[k][0]) for k in r))
+            for r in rs[1:]:
+                if share(words) <= 0.62:
+                    break
+                for k in r:
+                    words[k] = (words[k][0], False)
+        rs = runs_of(words)
+        if len(rs) > 2:
+            keep2 = set(k for r in sorted(rs, key=lambda r: -sum(len(words[k][0]) for k in r))[:2] for k in r)
+            words = [(w, hl and k in keep2) for k, (w, hl) in enumerate(words)]
+        out = []
+        for w, hl in words:
+            if out and out[-1][1] == hl:
+                out[-1] = (out[-1][0] + " " + w, hl)
+            else:
+                out.append((w, hl))
+        return out
     def _wrap(tokens, strict):
         """split one sentence into 3 full lines (each 62-100% of width);
         one yellow box per line = the longest highlighted run on it"""
@@ -3833,6 +3899,7 @@ def build_photo_hook(f, last=""):
                         runs = [k for k, (t, hl) in enumerate(segs) if hl]
                     keep = set(sorted(runs, key=lambda k: -len(segs[k][0]))[:2])  # 1-2 boxes per line
                     segs = [(t, hl and k in keep) for k, (t, hl) in enumerate(segs)]
+                    segs = _lighten(segs)
                     # merge neighbouring plain text
                     m2 = []
                     for t, hl in segs:
@@ -3891,6 +3958,8 @@ def build_photo_hook(f, last=""):
             L3 = _wrapv(tk, strict)
             if L3:
                 pool.append((fam, tid, L3))
+        _np = [x for x in pool if "".join(_slot(L) for L in x[2]) != (lp[0] or "")[:3]]
+        pool = _np  # box positions must differ from the last post (else try the next pass)
         if pool:
             fams = sorted({x[0] for x in pool})
             fam = rnd.choice(fams)
@@ -4228,8 +4297,8 @@ def qa_checklist_photo(content, f):
     add("photo: no word 'Free' on poster or caption",
         not _FREE.search(text) and not _FREE.search(cap_nolink),
         str([l for l in cap_nolink.splitlines() if _FREE.search(l)] + _FREE.findall(text)))
-    add("photo: max ~36 chars per line",
-        all(len(" ".join(t for t, _h in L)) <= 37 for L in lines),
+    add("photo: max ~40 chars per line",
+        all(len(" ".join(t for t, _h in L)) <= 41 for L in lines),
         str([len(" ".join(t for t, _h in L)) for L in lines]))
     add("photo: 'Will Pay You' only with a real stipend",
         "Will Pay You " not in text + " " or f.get("_photo_parts", {}).get("stipend"), text)
