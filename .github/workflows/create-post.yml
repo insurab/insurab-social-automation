@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       url: { description: Insurab article URL, required: true }
-      style: { description: "carousel|carousel2|table|poster|news|photo", required: true }
+      style: { description: "carousel|carousel2|table|poster|news|photo (carousel and photo use the picture sent with the command)", required: true }
       job_id: { description: Queue job id, required: true }
 jobs:
   create:
@@ -15,7 +15,12 @@ jobs:
         with: { python-version: "3.12" }
       - name: Install Chrome for the design
         timeout-minutes: 10
-        run: pip install pillow playwright && playwright install --with-deps chromium
+        run: pip install pillow playwright numpy onnxruntime && playwright install --with-deps chromium
+      - name: Cache the cover cut-out model
+        uses: actions/cache@v4
+        with:
+          path: ~/.u2net
+          key: isnet-general-use-v1
       - name: Create design, upload to WordPress media, send preview
         timeout-minutes: 8
         env:
