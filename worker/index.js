@@ -7,7 +7,7 @@
 // KV binding: QUEUE
 
 const STYLES = {
-  "/carousel": "carousel",   // Style 1 blue grid carousel v4
+  "/carousel": "carousel",   // Style 1 carousel v3 (send cover picture + /carousel + link)
   "/carousel2": "carousel2", // Style 2 type-led carousel designer v1
   "/table": "table",         // Style 3 table poster v2
   "/poster": "poster",       // Style 4 photo poster yellow highlight
@@ -258,20 +258,23 @@ export default {
       const help = parsed.style && !parsed.url
         ? `I found ${parsed.styleCommand} but no Insurab article link. Send it like this:\n${parsed.styleCommand} https://insurab.com/your-article/`
         : parsed.url && !parsed.style
-          ? `I found your Insurab link but no style. Add one style, like this:\n/news ${parsed.url}\nStyles: /carousel, /carousel2, /table, /news, or a photo with /photo and the link in its caption.`
-          : "Send a style plus an Insurab article link, like this:\n/news https://insurab.com/your-article/\nStyles: /carousel, /carousel2, /table, /news, or a photo with /photo and the link in its caption. /queue shows waiting posts.";
+          ? `I found your Insurab link but no style. Add one style, like this:\n/news ${parsed.url}\nStyles: /carousel2, /table, /news, or a photo with /photo or /carousel and the link in its caption.`
+          : "Send a style plus an Insurab article link, like this:\n/news https://insurab.com/your-article/\nStyles: /carousel2, /table, /news, or a photo with /photo or /carousel and the link in its caption. /queue shows waiting posts.";
       await tg(env, "sendMessage", { chat_id: msg.chat.id, text: help });
       return new Response("ok");
     }
     const job = { id: crypto.randomUUID(), style: parsed.style, url: parsed.url, status: "creating",
                   created: new Date().toISOString(), chat: msg.chat.id };
-    if (job.style === "photo") {
-      // The photo must come in the same message: photo + caption "/photo URL".
+    if (job.style === "photo" || job.style === "carousel") {
+      // The photo must come in the same message: photo + caption "/photo URL"
+      // (or "/carousel URL": the carousel cover picture, Khalid 30 Dec 2026).
       const fileId = msg.photo && msg.photo.length ? msg.photo[msg.photo.length - 1].file_id
         : (msg.document && /^image\//.test(msg.document.mime_type || "") ? msg.document.file_id : null);
       if (!fileId) {
         await tg(env, "sendMessage", { chat_id: msg.chat.id,
-          text: `Send the background photo with this as its caption:\n/photo ${parsed.url}` });
+          text: job.style === "carousel"
+            ? `Send the cover picture with this as its caption:\n/carousel ${parsed.url}`
+            : `Send the background photo with this as its caption:\n/photo ${parsed.url}` });
         return new Response("ok");
       }
       const info = await tg(env, "getFile", { file_id: fileId });
