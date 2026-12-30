@@ -1272,7 +1272,9 @@ def hook_candidates(f, country, level_word):
         stack_bits.append("housing")
     if money:
         stack_bits.append("stipend" if "stipend" in blob else "allowance")
-    if re.search(r"(?:health|medical) insurance", blob) and "not covered: health" not in blob:
+    _pos_blob = " ".join(x for x in re.split(r"(?<=[.;])\s+", blob) if not re.search(
+        r"not covered|does not (?:mention|cover|include|state)|not mention|excluded", x))
+    if re.search(r"(?:health|medical) insurance", _pos_blob):
         stack_bits.append("insurance")
     if re.search(r"return (?:airfare|flight)|international travel|airfare (?:is )?covered|flights? covered", blob):
         stack_bits.append("travel")
@@ -4236,6 +4238,46 @@ def caption_photo(f, keyword):
     lines = [x for x in lines if x]
     return "\n\n".join(lines)
 
+def caption_carousel(f, keyword):
+    """Short /carousel caption (Khalid 30 Dec 2026): the /photo caption
+    format plus the Comment KEYWORD line the last slide promises."""
+    cap = caption_photo(f, keyword)
+    parts = cap.split("\n\n")
+    i = next((k for k, x in enumerate(parts) if x.startswith("🔗 ")), len(parts) - 2)
+    parts.insert(i + 1, f"Comment {keyword.upper()} and we will send you the link. 📩")
+    if nomination_date(f):
+        nom = nomination_date(f).strftime("%d %b %Y").lstrip("0")
+        if nom not in "\n\n".join(parts):
+            parts = [x.replace("\n📅 Deadline:", f"\n🗳 Nomination: {nom}\n📅 Deadline:") if "📅 Deadline:" in x else x
+                     for x in parts]
+            if nom not in "\n\n".join(parts):
+                parts.insert(min(3, len(parts)), f"🗳 Nomination: {nom}")
+    if is_course_list(f) and "," in (f.get("Host") or ""):
+        # several providers: never credit only the first one
+        parts = [re.sub(r"^Source: [^.]+\. ", "Source: the course providers. ", x) for x in parts]
+    out = []
+    for k, x in enumerate(parts):
+        bad = any(validate_line(l, 420) for l in x.splitlines() if l.strip()) \
+            or re.search(r"\b(?:articles?|guides?)\b", x, re.I)
+        if bad and x.startswith("Source: "):
+            out.append("Opportunities Arena is not affiliated with the provider. Official terms apply.")
+        elif bad and k == 1:
+            continue  # summary sentence cut or about the post itself: drop it
+        else:
+            out.append(x)
+    return "\n\n".join(out)
+
+def _caption_short_ok(cap, keyword):
+    parts = (cap or "").split("\n\n")
+    return (len(parts) >= 5 and " | " in parts[0]
+            and any(p.startswith("🔗 Link in Bio or visit: https://insurab.com") for p in parts)
+            and any(p == f"Comment {keyword.upper()} and we will send you the link. 📩" for p in parts)
+            and "not affiliated" in parts[-2] and parts[-1].startswith("#")
+            and len(parts[-1].split()) <= 5
+            and not _FREE.search("\n".join(l for l in cap.splitlines() if "https://" not in l))
+            and not re.search(r"\b(?:articles?|guides?)\b", cap, re.I)
+            and "\n\n\n" not in cap)
+
 def _photo_status(f):
     days = days_left(f)
     dl = _caption_deadline(f)
@@ -4760,10 +4802,15 @@ def qa_checklist(content, f=None):
         not _issues, "; ".join(_issues))
     tags = [s.get("tag", "") for s in slides]
     if f:
-        add("caption: Khalid style structure + line breaks (all styles)",
-            _caption_structure_ok(caption(f, content["keyword"]),
-                                  content["keyword"]),
-            caption(f, content["keyword"])[:200])
+        if f.get("_v3"):
+            add("caption: short /carousel structure (title|tag, facts, link, Comment, disclaimer, 5 tags; no Free/article/guide)",
+                _caption_short_ok(caption(f, content["keyword"]), content["keyword"]),
+                caption(f, content["keyword"])[:300])
+        else:
+            add("caption: Khalid style structure + line breaks (all styles)",
+                _caption_structure_ok(caption(f, content["keyword"]),
+                                      content["keyword"]),
+                caption(f, content["keyword"])[:200])
     add("per-slide tags (Benefits/Eligibility·Documents/Deadlines)",
         tags[1] in ("Benefits", "First deadlines")
         and "Eligibility" in tags[2]
@@ -5545,6 +5592,8 @@ def caption(f, keyword, _plain=False):
         return caption_news(f, keyword)
     if not _plain and f.get("_style") == "photo" and f.get("_photo_content"):
         return f["_photo_content"]["caption"]
+    if not _plain and f.get("_style") == "carousel" and f.get("_v3"):
+        return caption_carousel(f, keyword)
     title = _caption_text(f.get("Title", ""), 140) or "Insurab opportunity"
     tail = _caption_text(f.get("TitleTail", ""), 80)
     if tail and tail.lower() not in title.lower():
@@ -5693,6 +5742,8 @@ def render_carousel(f, outdir="out", style="carousel"):
     # /carousel2. Same verified content and QA; new visual system with
     # its own browser QA. A QA failure raises and blocks the preview.
     # No fallback to the old renderers (old look was rejected).
+    if style == "carousel":
+        return _render_carousel_v3(f, content, keyword, outdir)
     from render_v2 import render_v2
     meta = {"days": days_left(f), "level": level_of(f), "type": type_of(f),
             "money": _money_fact(f), "deadline": deadline_display(f),
@@ -5734,6 +5785,30 @@ def render_carousel(f, outdir="out", style="carousel"):
     report = qa_report(content, f); print(report)
     with open(os.path.join(outdir, "slide-text.txt"), "w") as fh:
         fh.write(slide_text_dump(content) + "\n\n" + report + "\n")
+    with open(os.path.join(outdir, "qa-checklist.txt"), "w") as fh:
+        fh.write(report + "\n")
+    return files, content, keyword
+
+
+def _render_carousel_v3(f, content, keyword, outdir):
+    """v3 (30 Dec 2026): Khalid's own cover picture cut out and blended,
+    rotating hook + cover layout, structure from the post's facts."""
+    from render_v3 import render_v3
+    try:
+        photo = _photo_file(outdir)
+    except Exception as exc:
+        print(f"v3: no cover picture ({exc}); type-only cover")
+        photo = None
+    meta = {"cp": sys.modules[__name__], "url": URL, "photo": photo, "single_course": is_single_course(f),
+            "money": _money_fact(f), "deadline": deadline_display(f), "type": type_of(f),
+            "country": country_of(f), "is_list": is_list_article(f), "is_course": is_course_list(f),
+            "course_counts": course_counts(f) if is_course_list(f) else None,
+            "today": today_dubai(),
+            "avoid_palette": last_style()[0], "avoid_cover": last_style()[1]}
+    files = render_v3(f, content, outdir, meta)
+    report = qa_report(content, f); print(report)
+    with open(os.path.join(outdir, "slide-text.txt"), "w") as fh:
+        fh.write("\n\n".join(f.get("_v3", {}).get("texts", [])) + "\n\n" + report + "\n")
     with open(os.path.join(outdir, "qa-checklist.txt"), "w") as fh:
         fh.write(report + "\n")
     return files, content, keyword

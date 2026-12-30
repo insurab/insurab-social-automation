@@ -11,7 +11,7 @@ draws 5 slides 1080x1350 with Playwright Chromium:
 - cover graphic by type: boarding pass (scholarship/fellowship/internship),
   certificate cards (courses), marked month calendar (deadline lists)
 - /carousel2: cream and deep slides alternate; /carousel: cream every slide
-- @opportunities.arena left, transparent Opportunities Arena logo right, no badge
+- @opportunities.arena left, Insurab logo right (Khalid 28 Dec: only his Insurab logo), no badge
 - visual QA in the browser: overflow, clipping, text/graphic overlap,
   footer overlap, hook > 3 lines. Any failure raises with the exact
   slide and element, so the preview is never sent.
@@ -366,7 +366,7 @@ class V2:
         self.P, self.motif = choose_style(f, country, meta, url)
         self.words = _cased_words(f, country)
         self.logo = {}
-        for k, fn in (("navy", "insurab-logo-v2.png"), ("white", "insurab-logo-v2-white.png")):
+        for k, fn in (("navy", "insurab-logo-so.png"), ("white", "insurab-logo-white-so.png")):
             with open(os.path.join(ASSETS, fn), "rb") as fh:
                 self.logo[k] = "data:image/png;base64," + base64.b64encode(fh.read()).decode()
         self.fonts = _font_face()
